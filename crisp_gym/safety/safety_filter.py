@@ -449,6 +449,9 @@ class SafetyFilter:
         if self._groundingdino_model is None:
             from groundingdino.util.inference import load_model
 
+            from crisp_gym.safety.groundingdino_compat import patch_bert_for_groundingdino
+
+            patch_bert_for_groundingdino()
             self._groundingdino_model = load_model(
                 self.config.groundingdino_config_path,
                 self.config.groundingdino_checkpoint_path,

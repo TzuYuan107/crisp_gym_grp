@@ -178,3 +178,13 @@ options. Configure the dataset and policy IDs in
 - `crisp_gym/scripts/deploy_vla.py` now accepts any `--policy.<field>=<value>` and passes it to the inference worker, which applies it to the policy config **before** the model is built (`vla_lerobot_policy.py`). `deploy_vla.sh` exposes it as `POLICY_DTYPE`.
 - **Default is `float32`**, as before the upgrade: when no `--policy.dtype` is given, the worker sets `dtype=float32` on the config (only if the policy config has a `dtype` field), regardless of what the checkpoint saved. Pass `--policy.dtype=bfloat16` (or `POLICY_DTYPE="bfloat16"` in `deploy_vla.sh`) to opt in.
 - Replaced the old `from_pretrained(..., torch_dtype=float32)` call with `from_pretrained(path, config=cfg)`. Config load/override checked; not yet run on the robot.
+
+### `./crisp_gym/scripts/deploy_vla.sh` (VLSA / Aegis safety filter, `jazzy-policy-aegis`)
+
+- **Error 1:** `AttributeError: 'BertModel' object has no attribute 'get_extended_attention_mask'`, raised from `groundingdino/models/GroundingDINO/bertwarper.py` (`BertModelWarper.__init__`) when `SafetyFilter._ensure_groundingdino_model` calls `load_model`.
+- **Cause:** `groundingdino-py` copies `get_extended_attention_mask`, `invert_attention_mask` and `get_head_mask` from a `BertModel`. transformers 5.x (5.22.2 in `jazzy-policy-aegis`) removed them from `ModuleUtilsMixin`. transformers 5 has no public replacement (`masking_utils.create_bidirectional_mask` does not return an additive float mask).
+- **Fix:** new `crisp_gym/safety/groundingdino_compat.py` (`patch_bert_for_groundingdino`) re-adds the three methods to `BertModel` if missing. They are ported from transformers v4.57 `ModuleUtilsMixin` (default dtype is the model's own `self.dtype`; decoder branch and 5D head-mask conversion kept). `safety_filter.py::_ensure_groundingdino_model` calls the patch before `load_model`.
+- **Verified:** with `jazzy-policy-aegis`, `load_model` with `GroundingDINO/GroundingDINO_SwinT_OGC.py` and `groundingdino_swint_ogc.pth` succeeds. A float32 mask matches the 4.x formula exactly, and masks follow the model dtype in bfloat16. A real GroundingDINO detection and the full robot run have not been re-run.
+- **Error 2:** `ModuleNotFoundError: No module named 'groundingdino'`.
+- **Cause:** `deploy_vla.sh` calls plain `python`, so it uses whichever environment launched it. `groundingdino-py` is only installed in `jazzy-policy-aegis` (feature `aegis`), not in `jazzy-policy` or `jazzy-lerobot`. The `jazzy-pi05-aegis` and `jazzy-groot-aegis` directories under `.pixi/envs` are not in the current `pixi.toml` and do not have it.
+- **Fix:** run `pixi run -e jazzy-policy-aegis bash crisp_gym/scripts/deploy_vla.sh`.

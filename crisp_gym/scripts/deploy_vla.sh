@@ -4,7 +4,7 @@
 # Leave a value empty ("") to use the default from deploy_vla.py.
 
 # ============================ EDIT HERE ============================
-REPO_ID="IanHHH698/eval_pi05_vlsa_v1_0.7.0"      # evaluation result repo
+REPO_ID="IanHHH698/eval_groot_vlsa_v1_0.7.0"      # evaluation result repo
 TASK="close_drawer"        # language instruction
 NUM_EPISODES=1                       # number of episodes to record
 FPS=15                                # recording frames per second
