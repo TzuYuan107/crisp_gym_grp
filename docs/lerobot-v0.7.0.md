@@ -171,3 +171,10 @@ options. Configure the dataset and policy IDs in
 - **Error:** `DecodingError: The fields `eval_freq` are not valid for TrainPipelineConfig`.
 - **Cause:** a checkpoint trained with 0.4.4 has `eval_freq` in `train_config.json`; 0.7.0 renamed it to `env_eval_freq`.
 - **Fix:** new `crisp_gym/policy/train_config_compat.py` (`load_train_config`) renames the field before parsing; used in `lerobot_policy.py`, `vla_lerobot_policy.py` and `vlsa_lerobot_policy.py`. Not yet re-run on the robot.
+
+### `--policy.dtype=bfloat16` at deploy time
+
+- 0.7.0 supports `dtype` (`float32` or `bfloat16`) on the pi05 and groot configs. Older checkpoints still load.
+- `crisp_gym/scripts/deploy_vla.py` now accepts any `--policy.<field>=<value>` and passes it to the inference worker, which applies it to the policy config **before** the model is built (`vla_lerobot_policy.py`). `deploy_vla.sh` exposes it as `POLICY_DTYPE`.
+- **Default is `float32`**, as before the upgrade: when no `--policy.dtype` is given, the worker sets `dtype=float32` on the config (only if the policy config has a `dtype` field), regardless of what the checkpoint saved. Pass `--policy.dtype=bfloat16` (or `POLICY_DTYPE="bfloat16"` in `deploy_vla.sh`) to opt in.
+- Replaced the old `from_pretrained(..., torch_dtype=float32)` call with `from_pretrained(path, config=cfg)`. Config load/override checked; not yet run on the robot.

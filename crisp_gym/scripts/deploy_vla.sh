@@ -4,9 +4,9 @@
 # Leave a value empty ("") to use the default from deploy_vla.py.
 
 # ============================ EDIT HERE ============================
-REPO_ID="IanHHH698/eval_gr00t_v2_0.7.0"      # evaluation result repo
-TASK="close the teacup drawer"        # language instruction
-NUM_EPISODES=20                       # number of episodes to record
+REPO_ID="IanHHH698/eval_pi05_vlsa_v1_0.7.0"      # evaluation result repo
+TASK="close_drawer"        # language instruction
+NUM_EPISODES=1                       # number of episodes to record
 FPS=15                                # recording frames per second
 
 POLICY_SOURCE=""                      # "hf" or "local" (empty = prompt)
@@ -18,6 +18,7 @@ ROBOT_TYPE="panda"
 RECORDING_MANAGER="keyboard"          # "keyboard" or "ros"
 HOME_NOISE=0.0                        # noise on home configuration
 LOG_LEVEL="INFO"                      # DEBUG | INFO | WARNING | ERROR | CRITICAL
+POLICY_DTYPE="bfloat16"                       # "bfloat16" or "float32" (empty = checkpoint default)
 
 # Flags: true / false
 PUSH_TO_HUB=true
@@ -46,6 +47,7 @@ ARGS=(
 [[ -n "$POLICY_CONFIG" ]] && ARGS+=(--policy-config "$POLICY_CONFIG")
 [[ -n "$ENV_CONFIG"    ]] && ARGS+=(--env-config "$ENV_CONFIG")
 [[ -n "$ENV_NAMESPACE" ]] && ARGS+=(--env-namespace "$ENV_NAMESPACE")
+[[ -n "$POLICY_DTYPE"  ]] && ARGS+=("--policy.dtype=$POLICY_DTYPE")
 
 [[ "$PUSH_TO_HUB"   == true ]] && ARGS+=(--push-to-hub) || ARGS+=(--no-push-to-hub)
 [[ "$RESUME"        == true ]] && ARGS+=(--resume)

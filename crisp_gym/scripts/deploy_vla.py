@@ -131,9 +131,17 @@ def main():
         help="Noise to add to the home configuration when homing the robots to randomize the position a bit.",
     )
 
-    args = parser.parse_args()
+    args, extra_args = parser.parse_known_args()
+    policy_overrides = {}
+    for extra in extra_args:
+        key, sep, value = extra.partition("=")
+        if not (key.startswith("--policy.") and sep):
+            parser.error(f"unrecognized argument: {extra}")
+        policy_overrides[key.removeprefix("--policy.")] = value
     logger = logging.getLogger(__name__)
     setup_logging(level=args.log_level)
+    if policy_overrides:
+        logger.info(f"Policy overrides: {policy_overrides}")
 
     logger.info("-" * 40)
     logger.info("Arguments:")
@@ -278,6 +286,7 @@ def main():
             name_or_config_name=args.policy_config,
             pretrained_path=args.path,
             env=env,
+            overrides=policy_overrides,
         )
 
         logger.info("Homing robot before starting with recording.")

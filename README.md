@@ -244,6 +244,10 @@ pixi run -e jazzy-policy crisp-deploy-vla --path <your policy path> --task <the 
 --repo-id <your_huggingface_account>/<repo_name>
 ```
 
+Policy config fields can be overridden with `--policy.<field>=<value>`. The policy runs in
+`float32` by default; to use `bfloat16`, add `--policy.dtype=bfloat16` (or set `POLICY_DTYPE="bfloat16"`
+in `crisp_gym/scripts/deploy_vla.sh`).
+
 ## Setting Your Own Config
 
 ### Leader and Follower

@@ -11,7 +11,7 @@ from typing import Any, Callable, Tuple
 import numpy as np
 import torch
 import torch._inductor.config as inductor_config
-from lerobot.configs.train import TrainPipelineConfig
+from lerobot.configs.train import PreTrainedConfig, TrainPipelineConfig
 from lerobot.datasets import LeRobotDatasetMetadata
 from lerobot.policies.factory import (
     get_policy_class,
@@ -179,21 +179,26 @@ def inference_worker(
         policy_cls = get_policy_class(train_config.policy.type)
         logger.info("Step 1: Loading Base Model to RAM...")
 
-        policy = policy_cls.from_pretrained(
-            pretrained_path,  # We load the base model from the local path where we downloaded it, not from the pretrained_path which is where the adapter is
-            torch_dtype=torch.float32, 
-            low_cpu_mem_usage=True,
-        )
-
-        # policy.config.use_cuda_graphs = False  # Disable CUDA graphs for Pi05 inference
-        # if hasattr(policy.config, "compile_model"):
-        #     policy.config.compile_model = False
-
-        for override_key, override_value in (overrides or {}).items():
+        # Overrides must be set on the config *before* the model is built (e.g. `dtype`).
+        policy_cfg = PreTrainedConfig.from_pretrained(pretrained_path)
+        # Default to float32 (the original behaviour) unless `dtype` is given explicitly.
+        effective_overrides = dict(overrides or {})
+        if hasattr(policy_cfg, "dtype"):
+            effective_overrides.setdefault("dtype", "float32")
+        for override_key, override_value in effective_overrides.items():
+            if not hasattr(policy_cfg, override_key):
+                raise ValueError(f"Unknown policy config field: {override_key}")
+            if override_key == "dtype" and isinstance(override_value, str):
+                override_value = getattr(torch, override_value.removeprefix("torch."))
             logger.warning(
-                f"[Pi05 Inference] Overriding policy config: {override_key} = {getattr(policy.config, override_key)} -> {override_value}"
+                f"[Pi05 Inference] Overriding policy config: {override_key} = "
+                f"{getattr(policy_cfg, override_key)} -> {override_value}"
             )
-            setattr(policy.config, override_key, override_value)
+            setattr(policy_cfg, override_key, override_value)
+        if hasattr(policy_cfg, "__post_init__"):
+            policy_cfg.__post_init__()  # re-validate (e.g. allowed dtypes)
+
+        policy = policy_cls.from_pretrained(pretrained_path, config=policy_cfg)
 
         policy.reset()
         policy.to(device).eval()
