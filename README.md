@@ -71,7 +71,7 @@ pixi run -e jazzy-lerobot crisp-record-leader-follower \
    --num-episodes int 
 ```
 
-Once the recording interface opens, you can select your hardware settings for the teleoperation **leader** and **follower**. For detailed instructions on how to set up your own leader and follower configurations, please check the [placeholder].
+Once the recording interface opens, you can select your hardware settings for the teleoperation **leader** and **follower**. For detailed instructions on how to set up your own leader and follower configurations, please check the yaml files in the crisp_gym_grp/crisp_gym/config/envs/general_panda_follower.yaml and crisp_gym_grp/crisp_gym/config/teleop/general_panda_leader.yaml.
 
 You can use the `--resume` flag to continue recording to an existing dataset. Additionally, use the `--recording-manager-type` argument to choose between `keyboard` or `ros` control. If you select `ros`, you can manage the recording process directly using the buttons on the leader arm.
 
@@ -93,17 +93,14 @@ When using the ROS manager, you can control the recording using the buttons on t
 ---
 
 ## Fine-tuning
+We strongly recommend you to train it via docker-style setting.
+### Train via Docker
+Related filed. Change `<policy>` to the name you want if need new policy in future. Here we support pi05 and groot n1.7 with one dockerfile.
+- `docker/Dockerfile.<policy>`: Define docker environment for policy
+- `docker/build_and_run_policy_docker.sh`: Build and run container based on image
+- `docker/docker_train_<policy>.sh`: Train specific policy
 
-Set your source dataset and destination policy Hub IDs, then run one launcher:
-
-```bash
-export DATASET_REPO=your-account/your-dataset
-export POLICY_REPO=your-account/your-policy
-./scripts/train_pi05.sh  # or ./scripts/train_groot.sh
-```
-
-The `docker/` folder also provides container training launchers.
-
+#### 1. Docker Env Setting (Build image and run container)
 PI0.5 and GR00T N1.7 share **one image** (`Dockerfile.policy` / `policy.def`, installing
 `lerobot[pi,groot,training]==0.7.0`), matching the `jazzy-policy` Pixi environment. Only the
 launcher `docker/docker_train_<policy>.sh` differs per policy (dataset/policy IDs and `lerobot-train` arguments).
@@ -116,11 +113,14 @@ To simplify the setup, use the provided automation script to build your image an
 ./docker/build_and_run_policy_docker.sh
 ```
 
+#### 2.Train Setting (Build image and run container)
 Inside the container, choose one launcher. The container scripts log to Trackio rather than W&B.
 Edit `DATASET_REPO` and `POLICY_REPO` directly in `docker/docker_train_pi05.sh` or
 `docker/docker_train_groot.sh`; exported repository IDs do not override these values.
-Both launchers print the configured IDs before starting training. When run through Slurm,
-these messages appear in the job's `.out` log.
+```bash
+DATASET_REPO=your-huggingface-account/your-dataset-name
+POLICY_REPO=your-huggingface-account/your-model-name
+```
 
 Training downloads the dataset and base model from, and pushes the trained policy to,
 the Hugging Face Hub, so it needs a Hugging Face login with write access. Both launchers
@@ -136,23 +136,25 @@ login inside a container is lost when the container is removed. Run one launcher
 ./docker/docker_train_groot.sh
 ```
 
-For Slurm training (Apptainer), there is no terminal for the login prompt, so the
-launcher would stop. Export your Hugging Face token before submitting; `sbatch_policy.sh` forwards `HF_TOKEN`
-into the container. Use the IDs configured in the policy's `docker/docker_train_<policy>.sh`.
-`sbatch_policy.sh` picks the policy from the `POLICY` environment variable (default `pi05`) and
-runs `docker/docker_train_<policy>.sh` in `docker/<policy>.sif` if that file exists, otherwise in
-the shared `docker/policy.sif`:
+
+### Train via Apptainer (`docker/*.sif`)
+Related filed. Change `<policy>` to the name you want if need new policy in future. Here we support pi05 and groot n1.7 with one `.def` file.
+- `docker/<policy>.def`: Define apptainer environment for policy
+- `docker/build_sif.sh`: Build .sif file based on .def file. Also run sif_common.sif 
+- `docker/push_sif.sh`: Push the build .sif file to remote. Allow cluster to download from there.
+- `sbatch_policy.sh`: Use slurm to train with apptainer on cluster
+
+#### 1. Apptainer Setting (Build image and run container)
+PI0.5 and GR00T N1.7 share **one def** (`policy.def`, installing
+`lerobot[pi,groot,training]==0.7.0`), matching the `jazzy-policy` Pixi environment.
+
+To simplify the setup, use the provided automation script to build your image and launch the container
+(it lists every `docker/~.def*`):
 
 ```bash
-export HF_TOKEN=<your Hugging Face token>
-# On the cluster, build or pull the LeRobot 0.7.0 Apptainer image first (see below).
-mkdir -p .logs
-sbatch sbatch_policy.sh                                       # pi05
-POLICY=groot sbatch --job-name=groot_training sbatch_policy.sh  # GR00T N1.7
+# automation script to build your image and launch the container:
+./docker/build_sif.sh
 ```
-
-### Apptainer images (`docker/*.sif`)
-
 `./docker/build_sif.sh` builds an image from a definition file in `docker/`. It asks
 which image to build (every `docker/<name>.def`, currently the shared
 [policy.def](docker/policy.def) for PI0.5 and GR00T N1.7) and
@@ -166,6 +168,7 @@ whether to run Apptainer directly or through Docker. To support a new policy, ad
 - **On a local machine without Apptainer:** choose *Docker*. This runs a
   **privileged** container, so use it only if you trust the builder image.
 
+#### 2. Pass .sif file in Cluster
 If the cluster cannot receive file transfers, push the image to an OCI registry
 (default GHCR) and pull it on the cluster, which needs only Apptainer.
 `./docker/push_sif.sh` asks which built image to push, your registry account, the
@@ -196,6 +199,27 @@ the link). Later pushes keep that setting. Otherwise, for a private package, run
 See the [migration notes](docs/lerobot-v0.7.0.md#pi05-apptainer-image) for build
 prerequisites and image verification.
 
+#### 3. Use slurm to launch training on cluster with apptianer 
+For Slurm training (Apptainer), there is no terminal for the login prompt, so the
+launcher would stop. Export your Hugging Face token before submitting; `sbatch_policy.sh` forwards `HF_TOKEN` into the container. Use the IDs configured in the policy's `docker/docker_train_<policy>.sh`.
+`sbatch_policy.sh` picks the policy from the `POLICY` environment variable (default `pi05`) and runs `docker/docker_train_<policy>.sh` in `docker/<policy>.sif` if that file exists, otherwise in the shared `docker/policy.sif`:
+
+- Set train config in `docker_train_<policy>.sh`
+```bash
+DATASET_REPO=huggingface-account/dataset-name
+POLICY_REPO=huggingface-account/model-name
+OUTPUT_DIR=${OUTPUT_DIR:-/workspace/apptainer_outputs/policy-name}
+JOB_NAME=${JOB_NAME:-policy}
+```
+- Run training with slurm
+```bash
+export HF_TOKEN=<your Hugging Face token>
+# On the cluster, build or pull the LeRobot 0.7.0 Apptainer image first (see below).
+mkdir -p .logs # for checking train log
+sbatch sbatch_policy.sh                                       # pi05, default
+POLICY=groot sbatch --job-name=groot_training sbatch_policy.sh  # GR00T N1.7
+```
+
 ### Adding a new policy
 
 Replace `<policy>` with your policy name (e.g. `smolvla`). First decide whether the shared image
@@ -206,7 +230,7 @@ already covers it:
   `COPY` line of `docker/Dockerfile.policy`. Nothing else changes: `build_sif.sh`,
   `push_sif.sh` and `build_and_run_policy_docker.sh` already offer the shared image, and
   `POLICY=<policy> sbatch sbatch_policy.sh` finds the launcher by name.
-- **A new extra that resolves together with the others:** additionally add it to the install line in
+- **A new extra that resolves together with current env:** additionally add it to the install line in
   `docker/Dockerfile.policy` and `docker/policy.def` (`lerobot[pi,groot,<extra>,training]==0.7.0`),
   rebuild and re-push the image.
 - **Conflicting dependencies** (e.g. a different torch pin): give the policy its own image. Add
@@ -259,70 +283,6 @@ and complete the one-time `download-groundingdino` setup shown above before infe
 `float32` by default; to use `bfloat16`, add `--policy.dtype=bfloat16` (or set `POLICY_DTYPE="bfloat16"`
 in `crisp_gym/scripts/deploy_vla.sh`).
 
-## Setting Your Own Config
-
-### Leader and Follower
-
-You can set your own leader and follower configurations in `/crisp_gym/teleop/teleop_robot_config.py` and `/crisp_gym/envs/manipulator_env_config.py` separately.
-
-```python
-# Example for leader config
-@dataclass
-class RightPandaTeleopRobotConfig(TeleopRobotConfig):
-    """Configuration for the right robot as a leader."""
-
-    leader: RobotConfig = field(default_factory=lambda: PandaConfig())
-    leader_gripper: GripperConfig | None = field(
-        default_factory=lambda: GripperConfig.from_yaml(
-            path=(find_config("grippers/gripper_right.yaml")).resolve()
-        )
-    )
-
-    gravity_compensation_controller: Path = field(
-        default_factory=lambda: find_config("control/gravity_compensation.yaml")
-    )
-
-    leader_namespace = "right"
-    leader_gripper_namespace = "right"
-```
-
-```python
-#Example for follower config
-@dataclass
-class FrankaGripperPandaEnvConfig(PandaEnvConfig):
-    """Custom Panda Gym Environment Configuration for Panda with an Franka gripper and cameras."""
-
-    gripper_config: GripperConfig | None = field(
-        default_factory=lambda: GripperConfig.from_yaml(
-            path=(
-                find_config("grippers/panda_gripper.yaml") or CRISP_CONFIG_PATH / "grippers" / "panda_gripper.yaml"
-            ).resolve()
-        )
-    )
-    camera_configs: List[CameraConfig] = field(
-        default_factory=lambda: [
-            CameraConfig(
-                camera_name="primary",
-                camera_frame="primary_link",
-                resolution=[256, 256],
-                camera_color_image_topic="/camera/third_person_camera/color/image_raw",
-                camera_color_info_topic="/camera/third_person_camera/color/camera_info",
-            ),
-            CameraConfig(
-                camera_name="wrist",
-                camera_frame="wrist_link",
-                resolution=[256, 256],
-                camera_color_image_topic="/camera/wrist_camera/color/image_rect_raw",
-                camera_color_info_topic="/camera/wrist_camera/color/camera_info",
-            ),
-        ]
-    )
-
-    max_episode_steps: int | None = 1000
-```
-
-After setting your own config, you need to register it in the `STRING_TO_CONFIG` section located at the end of each Python file. Only after you register it will the config show up in the record and deploy interface.
-
 ### CRISP_PY
 
 `crisp_py` provides the Python API for controlling the robot, as well as configurations for controller parameters and equipment. Currently, the `crisp_py` version used in this repository is `crisp_py_ITR`. You can also import your own version by replacing the link in the `pixi.toml` file.
@@ -333,6 +293,6 @@ crisp-python = { git = "[https://github.com/brianchang1025/crisp_py_panda](https
 
 ## Acknowledgements
 
-This project is built heavily on `CRISP_GYM` and `CRISP_PY`. Check their official project website for more detailed information and instructions on how to modify your own CRISP version.
+This project is built based on `CRISP_GYM` and `CRISP_PY`. Check their official project website for more detailed information and instructions on how to modify your own CRISP version.
 
 **CRISP :** https://learnsyslab.github.io/crisp_controllers/
