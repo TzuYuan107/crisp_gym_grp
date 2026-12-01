@@ -19,27 +19,14 @@ source ~/.bashrc
 ## Quick Start
 
 ```jsx
-git clone [https://github.com/brianchang1025/crisp_gym_ITR](https://github.com/brianchang1025/crisp_gym_ITR).git
-cd crisp_gym_ITR
+git clone git@github.com:TzuYuan107/crisp_gym_grp.git
+cd crisp_gym_grp
 
 export GIT_LFS_SKIP_SMUDGE=1
 ```
 
-Create a file named `set_env.sh` and paste the code below into it. You can also add your own custom configuration paths to this file to suit your local environment.
+Create a file named `set_env.sh` and paste the code below into it (or use our default setting). You can also add your own custom configuration paths to this file to suit your local environment.
 
-```bash
-export GIT_LFS_SKIP_SMUDGE=1
-
-# Enable SVT logging (set to 1 to turn on; used by some tools/libraries)
-export SVT_LOG=1
-
-# ROS2 DDS domain ID — isolates ROS2 traffic between networks/processes
-export ROS_DOMAIN_ID=100
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-# CRISP config search path (colon-separated list of directories
-# Replace the example paths with the actual config folders you want to use.
-#export CRISP_CONFIG_PATH="/path/to/config1:/path/to/config2"
-```
 
 LeRobot 0.7.0 uses one environment for **PI0.5 and NVIDIA GR00T N1.7**. Use the smaller dataset environment on recording machines. See the [migration and validation notes](docs/lerobot-v0.7.0.md) before reusing a checkpoint.
 
@@ -254,15 +241,21 @@ results. A saved login can be reused across Pixi environments.
 # one-time Hugging Face login
 pixi run -e jazzy-policy hf auth login
 
-#deploy pi05 policy
+# deploy pi05 policy
+# run with sh
+# run with
+pixi shell -e jazzy-policy-aegis
+./crisp_gym/scripts/deploy_vla.sh
+
+# run with command
 pixi run -e jazzy-policy crisp-deploy-vla --path <your policy path> --task <the task description> \
 --repo-id <your_huggingface_account>/<repo_name>
 ```
 
-For VLSA with the point-cloud safety filter, use the `jazzy-policy-aegis` environment
+- For VLSA with the point-cloud safety filter, use the `jazzy-policy-aegis` environment
 and complete the one-time `download-groundingdino` setup shown above before inference.
 
-Policy config fields can be overridden with `--policy.<field>=<value>`. The policy runs in
+- Policy config fields can be overridden with `--policy.<field>=<value>`. The policy runs in
 `float32` by default; to use `bfloat16`, add `--policy.dtype=bfloat16` (or set `POLICY_DTYPE="bfloat16"`
 in `crisp_gym/scripts/deploy_vla.sh`).
 
