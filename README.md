@@ -46,22 +46,30 @@ LeRobot 0.7.0 uses one environment for **PI0.5 and NVIDIA GR00T N1.7**. Use the 
 ```bash
 # lerobot dataset record env
 pixi install -e jazzy-lerobot
-pixi run -e jazzy-lerobot python -c "import crisp_gym"
 
 # training and deployment (either policy)
 pixi install -e jazzy-policy
 
 # deployment with Aegis point-cloud dependencies
 pixi install -e jazzy-policy-aegis
+
+# one-time setup for VLSA's point-cloud safety filter (from the repository root)
+pixi run -e jazzy-policy-aegis download-groundingdino
+# Creates GroundingDINO/, copies GroundingDINO_SwinT_OGC.py, and downloads
+# groundingdino_swint_ogc.pth into that folder.
 ```
 
-You can verify if your configuration has loaded correctly by running the following command:
+Check each environment you installed. A successful import normally produces no output.
+`jazzy-policy` replaces the separate PI0.5 and GR00T environments.
 
 ```bash
+pixi run -e jazzy-lerobot python -c "import crisp_gym"
+pixi run -e jazzy-policy python -c "import crisp_gym"
+pixi run -e jazzy-policy-aegis python -c "import crisp_gym"
+
+# Check that your configuration loaded correctly
 pixi run -e jazzy-lerobot crisp-check-config
 ```
-
-if this work we can move to next step 
 
 ## Dataset Recording
 
@@ -238,11 +246,21 @@ Also check:
 
 Once you have finished fine-tuning your model or have downloaded a pre-trained policy from the Hugging Face Hub, you can begin running inference to test your policy on the hardware.
 
+Before inference, log in to Hugging Face if you need to access a Hub policy or upload
+recorded episodes. Use a token with write access to the dataset repository when pushing
+results. A saved login can be reused across Pixi environments.
+
 ```bash
+# one-time Hugging Face login
+pixi run -e jazzy-policy hf auth login
+
 #deploy pi05 policy
 pixi run -e jazzy-policy crisp-deploy-vla --path <your policy path> --task <the task description> \
 --repo-id <your_huggingface_account>/<repo_name>
 ```
+
+For VLSA with the point-cloud safety filter, use the `jazzy-policy-aegis` environment
+and complete the one-time `download-groundingdino` setup shown above before inference.
 
 Policy config fields can be overridden with `--policy.<field>=<value>`. The policy runs in
 `float32` by default; to use `bfloat16`, add `--policy.dtype=bfloat16` (or set `POLICY_DTYPE="bfloat16"`
