@@ -33,7 +33,7 @@ exec lerobot-train \
     --job_name="$JOB_NAME" \
     --policy.repo_id="$POLICY_REPO" \
     --trackio.enable=true \
-    --trackio.disable_artifact=true \
+    --trackio.disable_artifact=false \
     --policy.tune_diffusion_model=false \
     --steps=$STEPS \
     --policy.device=cuda:0 \

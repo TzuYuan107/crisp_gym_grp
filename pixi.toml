@@ -69,7 +69,7 @@ lerobot = { version = "==0.7.0", extras = ["dataset"] }
 pynput = "*"
 
 [feature.policy.pypi-dependencies]
-lerobot = { version = "==0.7.0", extras = ["training", "pi", "groot"] }
+lerobot = { version = "==0.7.0", extras = ["training", "pi", "groot", "diffusion"] }
 
 # --- AEGIS SAFETY-FILTER (crisp_gym.safety, mode="point_cloud") SPECIFIC FEATURE ---
 [feature.aegis.dependencies]

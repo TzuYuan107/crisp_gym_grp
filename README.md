@@ -95,14 +95,14 @@ When using the ROS manager, you can control the recording using the buttons on t
 ## Fine-tuning
 We strongly recommend you to train it via docker-style setting.
 ### Train via Docker
-Related filed. Change `<policy>` to the name you want if need new policy in future. Here we support pi05 and groot n1.7 with one dockerfile.
+Related filed. Change `<policy>` to the name you want if need new policy in future. Here we support pi05, groot n1.7 and diffusion policy (`dp`) with one dockerfile.
 - `docker/Dockerfile.<policy>`: Define docker environment for policy
 - `docker/build_and_run_policy_docker.sh`: Build and run container based on image
 - `docker/docker_train_<policy>.sh`: Train specific policy
 
 #### 1. Docker Env Setting (Build image and run container)
-PI0.5 and GR00T N1.7 share **one image** (`Dockerfile.policy` / `policy.def`, installing
-`lerobot[pi,groot,training]==0.7.0`), matching the `jazzy-policy` Pixi environment. Only the
+PI0.5, GR00T N1.7 and Diffusion Policy share **one image** (`Dockerfile.policy` / `policy.def`, installing
+`lerobot[pi,groot,diffusion,training]==0.7.0`), matching the `jazzy-policy` Pixi environment. Only the
 launcher `docker/docker_train_<policy>.sh` differs per policy (dataset/policy IDs and `lerobot-train` arguments).
 
 To simplify the setup, use the provided automation script to build your image and launch the container
@@ -134,19 +134,21 @@ login inside a container is lost when the container is removed. Run one launcher
 ./docker/docker_train_pi05.sh
 # train script for groot
 ./docker/docker_train_groot.sh
+# train script for diffusion policy
+./docker/docker_train_dp.sh
 ```
 
 
 ### Train via Apptainer (`docker/*.sif`)
-Related filed. Change `<policy>` to the name you want if need new policy in future. Here we support pi05 and groot n1.7 with one `.def` file.
+Related filed. Change `<policy>` to the name you want if need new policy in future. Here we support pi05, groot n1.7 and diffusion policy (`dp`) with one `.def` file.
 - `docker/<policy>.def`: Define apptainer environment for policy
 - `docker/build_sif.sh`: Build .sif file based on .def file. Also run sif_common.sif 
 - `docker/push_sif.sh`: Push the build .sif file to remote. Allow cluster to download from there.
 - `sbatch_policy.sh`: Use slurm to train with apptainer on cluster
 
 #### 1. Apptainer Setting (Build image and run container)
-PI0.5 and GR00T N1.7 share **one def** (`policy.def`, installing
-`lerobot[pi,groot,training]==0.7.0`), matching the `jazzy-policy` Pixi environment.
+PI0.5, GR00T N1.7 and Diffusion Policy share **one def** (`policy.def`, installing
+`lerobot[pi,groot,diffusion,training]==0.7.0`), matching the `jazzy-policy` Pixi environment.
 
 To simplify the setup, use the provided automation script to build your image and launch the container
 (it lists every `docker/~.def*`):
@@ -218,6 +220,7 @@ export HF_TOKEN=<your Hugging Face token>
 mkdir -p .logs # for checking train log
 sbatch sbatch_policy.sh                                       # pi05, default
 POLICY=groot sbatch --job-name=groot_training sbatch_policy.sh  # GR00T N1.7
+POLICY=dp sbatch --job-name=dp_training sbatch_policy.sh        # Diffusion Policy
 ```
 
 ### Adding a new policy
@@ -250,6 +253,22 @@ Also check:
 - Optionally add `scripts/train_<policy>.sh` for training outside a container.
 - For deployment, check that the policy is covered by the `jazzy-policy` Pixi environment (`pixi.toml`).
 - `.sif` files are git-ignored; share a new image through `push_sif.sh` and make its GHCR package public once.
+
+#### Example: adding Diffusion Policy
+
+Diffusion Policy (`--policy.type=diffusion`) was added this way. Unlike pi05/groot it has no pretrained
+base model, so it trains from scratch and needs many more steps (e.g. 100k).
+
+1. **Pixi env:** add the extra in `pixi.toml`, then run `pixi install`:
+   `lerobot = { version = "==0.7.0", extras = ["training", "pi", "groot", "diffusion"] }`
+2. **Docker / Apptainer image:** add `diffusion` to the install line in `docker/Dockerfile.policy`,
+   `docker/Dockerfile.policy-arm64` and `docker/policy.def`
+   (`lerobot[pi,groot,diffusion,training]==0.7.0`), and add `docker/docker_train_dp.sh` to the `COPY`
+   line of the Dockerfiles. Rebuild (and re-push) the image.
+3. **Launcher:** `docker/docker_train_dp.sh` runs `lerobot-train` with
+   `--policy.type=diffusion --ema.type=warmup` (EMA weights are recommended for diffusion).
+   Edit `DATASET_REPO` / `POLICY_REPO`, then run `./docker/docker_train_dp.sh`, or on Slurm
+   `POLICY=dp sbatch sbatch_policy.sh`.
 
 ---
 

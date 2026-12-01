@@ -76,7 +76,7 @@ From: nvidia/cuda:12.8.1-base-ubuntu22.04
     #    and explicitly setting the UV_PROJECT_ENVIRONMENT variable
     export UV_PROJECT_ENVIRONMENT=/lerobot/.venv
     /usr/local/bin/uv pip install --python /lerobot/.venv/bin/python --no-cache \
-        -c training-constraints.txt "lerobot[pi,groot,training]==0.7.0"
+        -c training-constraints.txt "lerobot[pi,groot,diffusion,training]==0.7.0"
     
     # 3. Fix permissions using the absolute path to the venv's internal tools
     find /lerobot/.venv -name ptxas -exec chmod +x {} +
