@@ -1,5 +1,6 @@
 # Single image for PI0.5, GR00T N1.7 and Diffusion Policy training (LeRobot 0.7.0).
-# docker build -f docker/Dockerfile.policy -t crisp-policy .
+# docker build -f docker/Dockerfile.policy -t crisp-policy \
+#     --build-arg USER_UID=$(id -u) --build-arg USER_GID=$(id -g) .
 
 ARG CUDA_VERSION=12.8.1
 ARG OS_VERSION=22.04
@@ -29,9 +30,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
        python${PYTHON_VERSION}-dev \
     && curl -LsSf https://astral.sh/uv/install.sh | sh \
     && mv /root/.local/bin/uv /usr/local/bin/uv \
-    && useradd --create-home --shell /bin/bash user_lerobot \
-    && usermod -aG sudo user_lerobot \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# Create the container user with the host user's uid/gid, so files written to the
+# bind-mounted workspace (e.g. outputs/ checkpoints) are owned by whoever built the image.
+# build_and_run_policy_docker.sh passes these; declared here so the apt layer above stays cached.
+ARG USER_UID=1000
+ARG USER_GID=1000
+RUN groupadd --non-unique --gid ${USER_GID} user_lerobot \
+    && useradd --non-unique --create-home --shell /bin/bash \
+       --uid ${USER_UID} --gid ${USER_GID} user_lerobot \
+    && usermod -aG sudo user_lerobot
 
 WORKDIR /lerobot
 RUN chown -R user_lerobot:user_lerobot /lerobot

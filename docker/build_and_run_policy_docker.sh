@@ -4,6 +4,16 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_PATH="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# Build the image for the invoking host user, so files the container writes to the
+# workspace are owned by them. Under sudo, use the real user rather than root.
+HOST_UID="${SUDO_UID:-$(id -u)}"
+HOST_GID="${SUDO_GID:-$(id -g)}"
+HOST_USER="${SUDO_USER:-$(id -un)}"
+if [ "$HOST_UID" -eq 0 ]; then
+    echo "Run this script as your normal user, not root."
+    exit 1
+fi
+
 # Available Dockerfiles
 declare -a DOCKERFILES=()
 for f in "$SCRIPT_DIR"/Dockerfile.*; do
@@ -35,13 +45,18 @@ DOCKERFILE="${DOCKERFILES[$((dockerfile_choice-1))]}"
 echo "Selected: $DOCKERFILE"
 echo ""
 
+# Images and containers are shared by everyone on this Docker daemon, and the image
+# is built for one uid, so default to per-user names.
+DEFAULT_IMAGE_NAME="crisp-policy-${HOST_USER}"
+DEFAULT_CONTAINER_NAME="crisp-policy-container-${HOST_USER}"
+
 # Get image name
-read -p "Enter Docker image name (default: crisp-policy): " IMAGE_NAME
-IMAGE_NAME="${IMAGE_NAME:-crisp-policy}"
+read -p "Enter Docker image name (default: $DEFAULT_IMAGE_NAME): " IMAGE_NAME
+IMAGE_NAME="${IMAGE_NAME:-$DEFAULT_IMAGE_NAME}"
 
 # Get container name
-read -p "Enter Docker container name (default: crisp-policy-container): " CONTAINER_NAME
-CONTAINER_NAME="${CONTAINER_NAME:-crisp-policy-container}"
+read -p "Enter Docker container name (default: $DEFAULT_CONTAINER_NAME): " CONTAINER_NAME
+CONTAINER_NAME="${CONTAINER_NAME:-$DEFAULT_CONTAINER_NAME}"
 
 echo ""
 echo "Configuration Summary:"
@@ -49,6 +64,7 @@ echo "  Dockerfile: $DOCKERFILE"
 echo "  Image Name: $IMAGE_NAME:latest"
 echo "  Container Name: $CONTAINER_NAME"
 echo "  Workspace: $WORKSPACE_PATH"
+echo "  Container user: uid=$HOST_UID gid=$HOST_GID ($HOST_USER)"
 echo ""
 
 read -p "Proceed with build and run? (y/n): " confirm
@@ -59,15 +75,16 @@ fi
 
 echo ""
 echo "Building Docker image: $IMAGE_NAME"
-docker build -f "$SCRIPT_DIR/$DOCKERFILE" -t "$IMAGE_NAME:latest" "$SCRIPT_DIR/.."
+docker build -f "$SCRIPT_DIR/$DOCKERFILE" -t "$IMAGE_NAME:latest" \
+    --build-arg USER_UID="$HOST_UID" \
+    --build-arg USER_GID="$HOST_GID" \
+    "$SCRIPT_DIR/.."
 
 if [ $? -eq 0 ]; then
     echo ""
     echo "Docker image built successfully."
 
-    # Ensure workspace permissions are set for Docker
-    chmod -R 777 "$WORKSPACE_PATH"
-
+    # No chmod needed: the container user has the same uid/gid as the host user.
     echo "Running Docker container: $CONTAINER_NAME"
     docker run -it \
         --ipc=host \
