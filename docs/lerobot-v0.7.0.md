@@ -188,3 +188,111 @@ options. Configure the dataset and policy IDs in
 - **Error 2:** `ModuleNotFoundError: No module named 'groundingdino'`.
 - **Cause:** `deploy_vla.sh` calls plain `python`, so it uses whichever environment launched it. `groundingdino-py` is only installed in `jazzy-policy-aegis` (feature `aegis`), not in `jazzy-policy` or `jazzy-lerobot`. The `jazzy-pi05-aegis` and `jazzy-groot-aegis` directories under `.pixi/envs` are not in the current `pixi.toml` and do not have it.
 - **Fix:** run `pixi run -e jazzy-policy-aegis bash crisp_gym/scripts/deploy_vla.sh`.
+
+### `deploy_vla.sh` with a Diffusion Policy checkpoint (out-of-distribution inputs)
+
+- **Symptom:** `models/dp_ema_train_local_v0.7.0` drove the arm forward and up out of the
+  workspace without approaching the drawer. `models/pi05_testv0.7.0_v1`, trained on the same
+  dataset (`IanHHH698/ian_telop_helloworld_v2`), worked with the same settings.
+- **Result:** after fixes 1 and 2 below, the Diffusion Policy completes the task.
+
+#### How normalization runs in 0.7.0
+
+Normalization is no longer inside the policy. The checkpoint stores two processor pipelines,
+`policy_preprocessor.json` (…→ `normalizer_processor`) and `policy_postprocessor.json`
+(`unnormalizer_processor` →…), with the dataset statistics in their `*.safetensors` state files.
+
+| Policy config (`--policy-config`) | Class | Normalizes? |
+|---|---|---|
+| `vla_config`, `vlsa_config` | `VlaLerobotPolicy`, `VlsaLerobotPolicy` | Yes: `make_pre_post_processors` → preprocessor → `select_action` → postprocessor |
+| `default_config` | `LerobotPolicy` | **No.** Calls `select_action` on raw observations and sends the normalized action to the robot. Not fixed; do not use with 0.7.0 checkpoints. |
+| `async_default_config` | `AsyncLerobotPolicy` | Calls `policy.normalize_inputs`, removed in 0.7.0. Not fixed. |
+
+- Use `POLICY_CONFIG="vla_config"` (or `vlsa_config`) in `deploy_vla.sh`.
+- The policy-config prompt lists files in `iterdir()` order, which is not sorted and changed
+  after a checkout; its default is `options[1]`. Set `POLICY_CONFIG` or type the name, not a number.
+- `--policy.dtype=bfloat16` has no effect on Diffusion Policy: `dtype` exists on every 0.7.0 config,
+  but `modeling_diffusion.py` never reads it. It does not cause errors.
+
+#### Debug log
+
+`vla_lerobot_policy.py` has an optional debug log, off by default. Enable it with
+`DEBUG_NORM=true` in `deploy_vla.sh`, or by exporting `CRISP_DEBUG_NORMALIZATION=1`. For the first 5
+steps after each reset, then every 30th step, it logs the raw and normalized `observation.state`,
+the normalized action and the action sent to the robot. Any normalized state value with |x| > 1.5
+triggers a `WARNING` that names the dimension.
+
+- **GR00T false alarm:** GR00T normalizes inside its own `groot_n1_7_pack_inputs_v1` step
+  (`normalize_min_max`, `clip_outliers`), and its `normalization_mapping` is `IDENTITY`. The log
+  reads `observation.state` after the preprocessor, which for GR00T is still raw, so norm equals
+  raw and angles near ±π or ±2.9 were flagged. **Fixed:** the worker checks whether the
+  preprocessor contains a `NormalizerProcessorStep`. If not, the log prints
+  `range check skipped: policy normalizes internally` and no `OUT OF RANGE` warnings. The raw
+  state and the actions are still logged. Checked offline with GR00T-like raw state; not yet
+  re-run with GR00T on the robot.
+
+#### Finding 1: gripper state has a zero range (under discussion)
+
+- In the dataset, `observation.state.gripper` (state index 6) and the gripper action are always
+  exactly 0: min = max = 0, and q01/q99 differ by about 4e-14.
+- With a zero range, LeRobot divides by `eps = 1e-8`. A deploy reading of 0.0004 normalized to
+  8.2e4, and 1.0 normalizes to 2e8. This one input dominated Diffusion Policy's conditioning.
+  pi05 also gets a huge value, but it bins the state into 256 tokens, so the value is clipped.
+- **Current workaround:** `FORCE_GRIPPER_STATE = 0.0` in `vla_lerobot_policy.py` replaces the gripper
+  state with the training value before the preprocessor and rebuilds `observation.state`. The
+  recorded observation keeps the real reading. A long-term fix is still to be decided.
+
+#### Finding 2: home pose out of the training distribution
+
+- **Cause:** the dataset was recorded with
+  `~/Desktop/code/umi_setup/master_thesis_difussion_il/src/crisp_gym_ITR`: its `crisp_meta.json`
+  has `crisp_gym_version: 4.2.0`, which is that repo's version, while this repo is `0.1.0`. That
+  repo's `TOUCH_TABLE` is `[0.0, 0.066, 0.04, -2.9, 0.0, 2.9, 0.785]`. This repo's `TOUCH_TABLE`
+  has been `[0.147, 0.067, -0.145, -2.981, 0.176, 3.031, 0.669]` since `3516088` (2026-08-27), in
+  every commit on every branch.
+- Some joints barely move in the dataset, so even small pose differences normalize far outside
+  [-1, 1] with `MIN_MAX`:
+
+  | Joint | Dataset min → max | This repo's `TOUCH_TABLE` | Normalized |
+  |---|---|---|---|
+  | joint[0] | −0.156 → 0.032 | 0.147 | 2.2 |
+  | joint[4] | −0.002 → 0.039 | 0.176 | 7.7 |
+  | joint[6] | 0.788 → 0.828 | 0.669 | −7.1 |
+
+- **Fix:** `HomeConfig.TOUCH_TABLE_V1 = [0.0, 0.066, 0.04, -2.9, 0.0, 2.9, 0.80]` in
+  `crisp_gym/config/home.py`. joint[6] is 0.80 because the arm settled at 0.772 when asked for
+  0.785, just below the dataset range. `deploy_vla.py` has a new `--home-config` option (default
+  `TOUCH_TABLE`) used by all four homing calls; `deploy_vla.sh` sets `HOME_CONFIG="TOUCH_TABLE_V1"`.
+  `TOUCH_TABLE` itself is unchanged, so recording keeps its current pose.
+- **Verified on the robot:** with fixes 1 and 2, Diffusion Policy has no normalized state value
+  above 1.5 and completes the task.
+- **Recommendation:** record and deploy from the same repository, or check the home pose with
+  `inspect_policy_stats.py` (below) before deploying a checkpoint.
+
+#### Remaining warnings (expected)
+
+- **pi05:** `joint[6]: raw=0.787 → norm=−1.96`. pi05 uses `QUANTILES`, and joint[6]'s q01–q99
+  range is only 0.018 rad wide. 0.5° below q01 is harmless after state binning.
+- **Diffusion Policy:** `Frame processing took too long: ~0.55 s` about once per 32 steps. The
+  checkpoint has `n_action_steps=32` and `num_inference_steps=null`, so it runs 100 DDPM steps per
+  chunk. Not a correctness issue; DDIM with fewer steps could speed it up. That needs
+  `--policy.<field>` overrides to be parsed to int, because they are currently passed as strings.
+
+#### Checking a checkpoint's statistics
+
+`crisp_gym/scripts/inspect_policy_stats.py` prints the statistics a checkpoint carries, or those in
+a local dataset's `meta/stats.json`. It reports per-dimension
+min/max/q01/q99/mean/std, marks with `*` the pair the normalizer uses, flags zero and near-zero
+ranges, and with `--home-config` shows the normalized joint values of a `HomeConfig` pose:
+
+```bash
+pixi run -e jazzy-policy bash crisp_gym/scripts/inspect_policy_stats.sh
+```
+
+The launcher lists every checkpoint under `models/` and `outputs/` and asks for a number or a
+path; a dataset folder also works. It then asks for a home pose to check (press Enter to skip).
+Set `SHOW_ALL=true` in the script to also print sub-features, index, timestamp and image stats.
+To call the Python script directly:
+`python crisp_gym/scripts/inspect_policy_stats.py <path> [--home-config NAME] [--norm-mode MODE] [--all]`.
+`--norm-mode` sets the mode for a dataset folder (default `MIN_MAX`). Tested on the DP, pi05 and
+GR00T checkpoints in `models/` and on the cached dataset.

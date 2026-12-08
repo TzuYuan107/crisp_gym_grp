@@ -17,6 +17,8 @@ ENV_NAMESPACE=""                      # follower robot ROS namespace (optional)
 ROBOT_TYPE="panda"
 RECORDING_MANAGER="keyboard"          # "keyboard" or "ros"
 HOME_NOISE=0.0                        # noise on home configuration
+HOME_CONFIG="TOUCH_TABLE_V1"          # HomeConfig name: TOUCH_TABLE, TOUCH_TABLE_V1, PANDA, ...
+DEBUG_NORM=false                      # true = log raw vs. normalized policy inputs
 LOG_LEVEL="INFO"                      # DEBUG | INFO | WARNING | ERROR | CRITICAL
 POLICY_DTYPE="bfloat16"                       # "bfloat16" or "float32" (empty = checkpoint default)
 
@@ -39,6 +41,7 @@ ARGS=(
     --robot-type "$ROBOT_TYPE"
     --recording-manager-type "$RECORDING_MANAGER"
     --home-config-noise "$HOME_NOISE"
+    --home-config "$HOME_CONFIG"
     --log-level "$LOG_LEVEL"
 )
 
@@ -53,6 +56,8 @@ ARGS=(
 [[ "$RESUME"        == true ]] && ARGS+=(--resume)
 [[ "$JOINT_CONTROL" == true ]] && ARGS+=(--joint-control)
 [[ "$EVALUATE"      == true ]] && ARGS+=(--evaluate)
+
+[[ "$DEBUG_NORM" == true ]] && export CRISP_DEBUG_NORMALIZATION=1
 
 echo "Running: python crisp_gym/scripts/deploy_vla.py ${ARGS[*]}"
 python crisp_gym/scripts/deploy_vla.py "${ARGS[@]}"

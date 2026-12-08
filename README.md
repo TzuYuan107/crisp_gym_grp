@@ -302,6 +302,95 @@ and complete the one-time `download-groundingdino` setup shown above before infe
 `float32` by default; to use `bfloat16`, add `--policy.dtype=bfloat16` (or set `POLICY_DTYPE="bfloat16"`
 in `crisp_gym/scripts/deploy_vla.sh`).
 
+- Use the `vla_config` or `vlsa_config` policy config (`POLICY_CONFIG` in `deploy_vla.sh`).
+`default_config` does not apply the checkpoint's normalizer with LeRobot 0.7.0.
+
+- **Home pose:** `--home-config <name>` chooses the `HomeConfig` pose
+(`crisp_gym/config/home.py`) that the robot returns to before and after each episode. The default
+is `TOUCH_TABLE`. In `deploy_vla.sh`, set `HOME_CONFIG`. Start from the pose the training
+dataset was recorded with: a different start pose puts the joints outside the training range, and
+a policy such as Diffusion Policy then fails. Use `TOUCH_TABLE_V1` for policies trained on
+`IanHHH698/ian_telop_helloworld_v2`. To add a pose, define it in `home.py` and add it to the
+`HomeConfig` enum.
+
+```bash
+pixi run -e jazzy-policy crisp-deploy-vla --policy-config vla_config \
+  --home-config TOUCH_TABLE_V1 --path <your policy path> --repo-id <account>/<repo_name>
+```
+
+### Debugging a policy that behaves strangely
+
+If a policy moves somewhere unexpected (for example straight up and out of the workspace),
+its inputs are often outside the range it was trained on. Two tools help you check this.
+
+#### 1. Check a checkpoint before deploying: `inspect_policy_stats.sh`
+
+Every checkpoint stores the statistics of its training dataset, which its normalizer uses to
+scale inputs to about [-1, 1]. [inspect_policy_stats.sh](crisp_gym/scripts/inspect_policy_stats.sh)
+prints these statistics. It does not need the robot or a GPU.
+
+```bash
+pixi run -e jazzy-policy bash crisp_gym/scripts/inspect_policy_stats.sh
+```
+
+1. It lists every checkpoint under `models/` and `outputs/`: every folder that contains
+   `policy_preprocessor.json`. Enter a number to choose one. You can also type a path to a
+   checkpoint, or to a local LeRobot dataset folder that contains `meta/stats.json`.
+2. It lists the home poses in `crisp_gym/config/home.py` and asks which one to check. Press Enter to skip.
+
+The output contains:
+
+- **Normalization modes**, per feature type (`MIN_MAX`, `QUANTILES`, `MEAN_STD`, ...).
+- **One table each for `action` and `observation.state`**, with min, max, q01, q99, mean and std
+  per dimension, and labels such as `cartesian[3]`, `gripper` and `joints[6]`. A `*` marks the
+  pair of statistics the normalizer uses, and the `range` column is the width of that pair.
+- **`ZERO RANGE` / `NEAR-ZERO RANGE` notes.** They mark a dimension that never changed in the
+  dataset, for example a gripper that stayed closed. Any deploy-time value that differs from that
+  constant normalizes to a huge number.
+- **The home pose check**, if you chose a pose. It shows each joint's normalized value. A joint
+  marked `OUT OF RANGE` means the robot would start outside the training data.
+
+```
+Home pose TOUCH_TABLE_V1 = [0.0, 0.066, 0.04, -2.9, 0.0, 2.9, 0.8] normalized with MIN_MAX
+  joint[0]  raw=  0.0000  norm=   0.664
+  joint[4]  raw=  0.0000  norm=  -0.910
+  ...
+```
+
+At the top of the script, `SEARCH_DIRS` sets where to look for checkpoints, and `SHOW_ALL=true`
+also prints the per-sub-feature, index, timestamp and image statistics. To skip the prompts, call
+the Python script directly:
+
+```bash
+pixi run -e jazzy-policy python crisp_gym/scripts/inspect_policy_stats.py \
+  models/<checkpoint> --home-config TOUCH_TABLE_V1
+```
+
+#### 2. Log the policy inputs during deployment: `DEBUG_NORM`
+
+In [deploy_vla.sh](crisp_gym/scripts/deploy_vla.sh), set:
+
+```bash
+DEBUG_NORM=true    # default: false
+```
+
+Then the inference worker (`vla_config` / `VlaLerobotPolicy`) logs a `[NormDebug]` block for the
+first 5 steps of each episode, then every 30th step. Each block shows:
+
+- `raw state` / `norm state`: `observation.state` before and after the normalizer;
+- `action norm`: the policy output, in normalized space;
+- `action env`: the action actually sent to the robot;
+- `OUT OF RANGE`: present only if a normalized state value has |x| > 1.5. The block is then a
+  `WARNING` that lists the dimension, for example `joint[6]: raw=0.669 -> norm=-7.1`.
+
+When running `deploy_vla.py` without the shell script, export `CRISP_DEBUG_NORMALIZATION=1` instead.
+
+Values slightly above 1.5 can be harmless; values in the tens or more are not. Some policies,
+such as GR00T, normalize inside their own processor step and leave `observation.state` raw. The
+log detects this: its preprocessor has no `NormalizerProcessorStep`, so it shows
+`range check skipped: policy normalizes internally` and prints no `OUT OF RANGE` warnings. See the
+[migration notes](docs/lerobot-v0.7.0.md) for a worked example.
+
 ### CRISP_PY
 
 `crisp_py` provides the Python API for controlling the robot, as well as configurations for controller parameters and equipment. Currently, the `crisp_py` version used in this repository is `crisp_py_ITR`. You can also import your own version by replacing the link in the `pixi.toml` file.

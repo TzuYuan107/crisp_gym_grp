@@ -3,6 +3,7 @@
 import json
 import logging
 import multiprocessing as mp
+import os
 from multiprocessing import Pipe
 from multiprocessing.connection import Connection
 from pathlib import Path
@@ -17,6 +18,7 @@ from lerobot.policies.factory import (
     get_policy_class,
     make_pre_post_processors,
 )
+from lerobot.processor import NormalizerProcessorStep
 from typing_extensions import override
 
 from crisp_gym.envs.manipulator_env import ManipulatorBaseEnv
@@ -27,6 +29,98 @@ from crisp_gym.util.setup_logger import setup_logging
 
 logger = logging.getLogger(__name__)
 inductor_config.triton.cudagraphs = False
+
+# Gripper state fed to the policy is replaced by this value before preprocessing (None = use
+# the real reading). The training dataset's gripper state is always 0.0 (min == max), so with
+# MIN_MAX/QUANTILES stats any other reading normalizes to ~1e4-1e8 and corrupts the input.
+# Only the policy input changes; the recorded observation keeps the real reading.
+FORCE_GRIPPER_STATE: float | None = 0.0
+GRIPPER_STATE_KEY = "observation.state.gripper"
+
+# Debug log: raw vs. normalized observation.state and the policy's action, flagging normalized
+# values far outside [-1, 1] (e.g. zero-range stats or a start pose outside the training data).
+# Off by default; enable with CRISP_DEBUG_NORMALIZATION=1 (DEBUG_NORM=true in deploy_vla.sh).
+# Read at import, so the spawned inference worker inherits it from the environment.
+DEBUG_NORMALIZATION = os.environ.get("CRISP_DEBUG_NORMALIZATION", "0").lower() in ("1", "true")
+# Log every step for the first N steps after a reset, then every N-th step.
+_DEBUG_FIRST_STEPS = 5
+_DEBUG_EVERY_N = 30
+# A normalized value whose magnitude exceeds this is reported as out of range.
+_DEBUG_OUT_OF_RANGE = 1.5
+# Layout of the concatenated 20-dim observation.state (env observations_to_include_to_state).
+_STATE_LABELS = (
+    [f"cart[{i}]" for i in range(6)]
+    + ["gripper"]
+    + [f"joint[{i}]" for i in range(7)]
+    + [f"target[{i}]" for i in range(6)]
+)
+
+
+def _log_normalization_debug(
+    log: logging.Logger,
+    step: int,
+    raw_obs: dict,
+    norm_obs: dict,
+    action_norm: torch.Tensor,
+    action: torch.Tensor,
+    state_is_normalized: bool = True,
+) -> None:
+    """Log raw vs. normalized state and actions, flagging normalized values far outside [-1, 1].
+
+    Args:
+        log: Logger to write to.
+        step: Number of inference steps since the last policy reset.
+        raw_obs: Observation as sent by the env (numpy, before preprocessing).
+        norm_obs: Observation after the preprocessor (normalized tensors).
+        action_norm: Action returned by ``policy.select_action`` (normalized space).
+        action: Action after the postprocessor (env units, what the robot executes).
+        state_is_normalized: False when the preprocessor has no standard normalizer step (e.g.
+            GR00T normalizes inside its own pack step). ``observation.state`` is then still raw,
+            so the range check is skipped instead of reporting false alarms.
+    """
+    raw_state = np.asarray(raw_obs.get("observation.state", []), dtype=np.float64).reshape(-1)
+    norm_t = norm_obs.get("observation.state")
+    if norm_t is None:
+        return
+    norm_state = norm_t.detach().float().reshape(-1).cpu().numpy()
+    max_abs = float(np.abs(norm_state).max()) if norm_state.size else 0.0
+    if state_is_normalized:
+        bad = np.flatnonzero(np.abs(norm_state) > _DEBUG_OUT_OF_RANGE)
+    else:
+        bad = np.array([], dtype=int)
+
+    # Rate-limit (also for out-of-range steps) so a persistent problem does not flood the
+    # terminal at the control frequency.
+    if not (step < _DEBUG_FIRST_STEPS or step % _DEBUG_EVERY_N == 0):
+        return
+
+    def _label(i: int) -> str:
+        return _STATE_LABELS[i] if len(norm_state) == len(_STATE_LABELS) else f"state[{i}]"
+
+    np_opts = {"precision": 4, "suppress_small": True, "max_line_width": 200}
+    a_norm = action_norm.detach().float().reshape(-1).cpu().numpy()
+    a_env = action.detach().float().reshape(-1).cpu().numpy()
+    if state_is_normalized:
+        header = f"[NormDebug] step={step} norm state max|x|={max_abs:.4g}"
+        norm_line = f"  norm state : {np.array2string(norm_state, **np_opts)}"
+    else:
+        header = f"[NormDebug] step={step} (range check skipped: policy normalizes internally)"
+        norm_line = "  norm state : n/a (no NormalizerProcessorStep; e.g. GR00T pack step)"
+    lines = [
+        header,
+        f"  raw  state : {np.array2string(raw_state, **np_opts)}",
+        norm_line,
+        f"  action norm: {np.array2string(a_norm, **np_opts)}",
+        f"  action env : {np.array2string(a_env, **np_opts)}",
+    ]
+    if bad.size:
+        lines.append("  OUT OF RANGE (|norm| > %.1f):" % _DEBUG_OUT_OF_RANGE)
+        for i in bad:
+            raw_val = raw_state[i] if i < raw_state.size else float("nan")
+            lines.append(f"    {_label(int(i)):>10s}: raw={raw_val:.6g} -> norm={norm_state[i]:.4g}")
+        log.warning("\n".join(lines))
+    else:
+        log.info("\n".join(lines))
 
 
 @register_policy("vla_lerobot_policy")
@@ -209,6 +303,16 @@ def inference_worker(
             pretrained_path=pretrained_path,
             preprocessor_overrides={"device_processor": {"device": device.type}},
         )
+        # Policies such as GR00T normalize inside their own processor step and leave
+        # observation.state raw, so the debug log must not range-check it.
+        state_is_normalized = any(
+            isinstance(step, NormalizerProcessorStep) for step in preprocessor.steps
+        )
+        if DEBUG_NORMALIZATION and not state_is_normalized:
+            logger.info(
+                "[NormDebug] Preprocessor has no NormalizerProcessorStep (policy normalizes "
+                "internally); observation.state range check disabled."
+            )
 
         warmup_obs_raw = observation_space.sample()
         warmup_obs_raw["observation.state"] = concatenate_state_features(warmup_obs_raw)
@@ -242,6 +346,7 @@ def inference_worker(
 
         logger.info("[Pi05 Inference] Warm-up complete")
         current_task = default_text
+        debug_step = 0  # steps since last reset, used by the normalization debug log
         while True:
             msg = conn.recv()
             if msg is None:
@@ -249,6 +354,7 @@ def inference_worker(
             if msg == "reset":
                 logger.info("[Pi05 Inference] Resetting policy")
                 policy.reset()
+                debug_step = 0
                 continue
 
             if isinstance(msg, str):
@@ -257,14 +363,26 @@ def inference_worker(
                 # We don't run inference yet, we just wait for the first observation
                 continue
 
+            if FORCE_GRIPPER_STATE is not None and GRIPPER_STATE_KEY in msg:
+                # Pin the gripper state to its training value, then rebuild the concatenated
+                # state so observation.state stays consistent with its components.
+                msg[GRIPPER_STATE_KEY] = np.full_like(msg[GRIPPER_STATE_KEY], FORCE_GRIPPER_STATE)
+                msg["observation.state"] = concatenate_state_features(msg)
+
             with torch.inference_mode():
                 obs_with_task = numpy_obs_to_torch(msg)
                 obs_with_task["task"] = current_task
 
                 obs = preprocessor(obs_with_task)
 
-                action = policy.select_action(obs)
-                action = postprocessor(action)
+                action_norm = policy.select_action(obs)
+                action = postprocessor(action_norm)
+
+            if DEBUG_NORMALIZATION:
+                _log_normalization_debug(
+                    logger, debug_step, msg, obs, action_norm, action, state_is_normalized
+                )
+            debug_step += 1
             # log computed action for visibility
             #logger.info(f"[Pi05 Inference] Computed action: {action}")
             conn.send(action)

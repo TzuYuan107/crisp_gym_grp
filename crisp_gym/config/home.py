@@ -23,15 +23,20 @@ home_front_up = [
     0.8040582,
 ]
 
-# home_touch_table = [
-#     0.0,
-#     0.066,
-#     0.04,
-#     -2.9,
-#     0.0,
-#     2.9,
-#     0.785,
-# ]
+# Touch-table home used to record IanHHH698/ian_telop_helloworld_v2. That dataset was recorded
+# with crisp_gym_ITR (crisp_gym_version 4.2.0 in its crisp_meta.json), whose TOUCH_TABLE is this
+# pose, not this repo's TOUCH_TABLE below. Policies trained on it should start here
+# (--home-config TOUCH_TABLE_V1); see docs/lerobot-v0.7.0.md. joint[6] is 0.80 instead of 0.785
+# so the settled pose lands inside the dataset's narrow joint[6] range (0.788-0.828).
+home_touch_table_v1 = [
+    0.0,
+    0.066,
+    0.04,
+    -2.9,
+    0.0,
+    2.9,
+    0.80,
+]
 
 home_touch_table = [
     0.14719012847541557,
@@ -70,6 +75,7 @@ class HomeConfig(Enum):
 
     CLOSE_TO_TABLE = home_close_to_table
     TOUCH_TABLE = home_touch_table
+    TOUCH_TABLE_V1 = home_touch_table_v1
     FRONT_UP = home_front_up
     PANDA = home_panda
     GOPRO = home_gopro

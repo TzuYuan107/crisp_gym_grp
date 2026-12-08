@@ -130,6 +130,13 @@ def main():
         default=0.0,
         help="Noise to add to the home configuration when homing the robots to randomize the position a bit.",
     )
+    parser.add_argument(
+        "--home-config",
+        type=str,
+        default="TOUCH_TABLE",
+        choices=[member.name for member in HomeConfig],
+        help="Home pose (HomeConfig member) the robot starts each episode from.",
+    )
 
     args, extra_args = parser.parse_known_args()
     policy_overrides = {}
@@ -258,6 +265,8 @@ def main():
     else:
         evaluation_file = "evaluation_results.csv"
 
+    home_config = HomeConfig[args.home_config]
+
     policy = None
     try:
         ctrl_type = "cartesian" if not args.joint_control else "joint"
@@ -291,7 +300,7 @@ def main():
 
         logger.info("Homing robot before starting with recording.")
 
-        env.robot.home(home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise))
+        env.robot.home(home_config=home_config.randomize(noise=args.home_config_noise))
         #env.home()
         env.reset()
 
@@ -300,7 +309,7 @@ def main():
         def on_start():
             """Hook function to be called when starting a new episode."""
             env.robot.reset_targets()
-            env.robot.home(blocking=False, home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise))
+            env.robot.home(blocking=False, home_config=home_config.randomize(noise=args.home_config_noise))
             #env.robot.home(blocking=True)
             env.reset()
             policy.reset()
@@ -328,7 +337,7 @@ def main():
             # home position. Blocking here guarantees the robot has genuinely arrived before any
             # of that happens, at the cost of delaying the evaluate() prompt below by however
             # long homing takes.
-            env.robot.home(blocking=True, home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise))
+            env.robot.home(blocking=True, home_config=home_config.randomize(noise=args.home_config_noise))
             env.gripper.open()
 
             logger.info("Waiting for user to decide on success/failure if evaluating...")
@@ -360,7 +369,7 @@ def main():
         policy.shutdown()
 
         logger.info("Homing robot.")
-        env.robot.home(blocking=False, home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise))
+        env.robot.home(blocking=False, home_config=home_config.randomize(noise=args.home_config_noise))
 
         logger.info("Closing the environment.")
         env.close()
