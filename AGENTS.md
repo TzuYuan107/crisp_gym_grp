@@ -55,4 +55,5 @@ Keep changes scoped to the task. Do not edit unrelated scripts "while you're the
 
 ## Upgrade to LeRobot v0.7.0
 
-- if you do modification for upgrade to LeRobot v0.7.0, please log what you do in docs/lerobot-v0.7.0.md 
+- if you do modification for upgrade to LeRobot v0.7.0, please log what you do in docs/lerobot-v0.7.0.md
+- If a change affects how users collect data, train or deploy, also update [README.md](README.md)
