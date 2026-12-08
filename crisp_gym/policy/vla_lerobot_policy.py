@@ -30,13 +30,6 @@ from crisp_gym.util.setup_logger import setup_logging
 logger = logging.getLogger(__name__)
 inductor_config.triton.cudagraphs = False
 
-# Gripper state fed to the policy is replaced by this value before preprocessing (None = use
-# the real reading). The training dataset's gripper state is always 0.0 (min == max), so with
-# MIN_MAX/QUANTILES stats any other reading normalizes to ~1e4-1e8 and corrupts the input.
-# Only the policy input changes; the recorded observation keeps the real reading.
-FORCE_GRIPPER_STATE: float | None = 0.0
-GRIPPER_STATE_KEY = "observation.state.gripper"
-
 # Debug log: raw vs. normalized observation.state and the policy's action, flagging normalized
 # values far outside [-1, 1] (e.g. zero-range stats or a start pose outside the training data).
 # Off by default; enable with CRISP_DEBUG_NORMALIZATION=1 (DEBUG_NORM=true in deploy_vla.sh).
@@ -362,12 +355,6 @@ def inference_worker(
                 logger.info(f"[Pi05 Inference] Task updated to: '{current_task}'")
                 # We don't run inference yet, we just wait for the first observation
                 continue
-
-            if FORCE_GRIPPER_STATE is not None and GRIPPER_STATE_KEY in msg:
-                # Pin the gripper state to its training value, then rebuild the concatenated
-                # state so observation.state stays consistent with its components.
-                msg[GRIPPER_STATE_KEY] = np.full_like(msg[GRIPPER_STATE_KEY], FORCE_GRIPPER_STATE)
-                msg["observation.state"] = concatenate_state_features(msg)
 
             with torch.inference_mode():
                 obs_with_task = numpy_obs_to_torch(msg)

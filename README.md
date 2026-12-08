@@ -71,7 +71,7 @@ pixi run -e jazzy-lerobot crisp-record-leader-follower \
    --num-episodes int 
 ```
 
-Once the recording interface opens, you can select your hardware settings for the teleoperation **leader** and **follower**. For detailed instructions on how to set up your own leader and follower configurations, please check the yaml files in the crisp_gym_grp/crisp_gym/config/envs/general_panda_follower.yaml and crisp_gym_grp/crisp_gym/config/teleop/general_panda_leader.yaml.
+Once the recording interface opens, you can select your hardware settings for the teleoperation **leader** and **follower**. For detailed instructions on how to set up your own leader and follower configurations, please check the yaml files in the crisp_gym_grp/crisp_gym/config/envs/general_panda_follower.yaml, crisp_gym_grp/crisp_gym/config/teleop/general_panda_leader.yaml.
 
 You can use the `--resume` flag to continue recording to an existing dataset. Additionally, use the `--recording-manager-type` argument to choose between `keyboard` or `ros` control. If you select `ros`, you can manage the recording process directly using the buttons on the leader arm.
 
@@ -305,6 +305,21 @@ in `crisp_gym/scripts/deploy_vla.sh`).
 - Use the `vla_config` or `vlsa_config` policy config (`POLICY_CONFIG` in `deploy_vla.sh`).
 `default_config` does not apply the checkpoint's normalizer with LeRobot 0.7.0.
 
+- **Use the same env config as for recording.** The env config (`--env-config`, or `ENV_CONFIG` in
+`deploy_vla.sh`; e.g. `crisp_gym/config/envs/general_panda_follower.yaml`) decides how each
+observation is computed. A policy only works if it gets inputs computed the same way as its
+training data. A mismatch raises no error. The robot just behaves strangely. The dataset records
+the env config used for recording in `meta/crisp_meta.json`. At start-up, deployment compares it
+with your env and logs `Mismatch in metadata for key '...'` for each difference. Fix these before
+deploying.
+
+  Example: `gripper_mode`. With `absolute_binary`, the gripper state is 0.0 or 1.0 (open/closing).
+  With `absolute_continuous`, it is the finger position in metres. A dataset recorded with
+  `absolute_binary` where the gripper never closed has a gripper state of exactly 0 in every frame.
+  Deploying it with `absolute_continuous` fed in 0.0004, which the normalizer scaled to about 80000,
+  and Diffusion Policy drove out of the workspace. `general_panda_follower.yaml` now uses
+  `gripper_mode: "absolute_binary"` to match `IanHHH698/ian_telop_helloworld_v2`.
+
 - **Home pose:** `--home-config <name>` chooses the `HomeConfig` pose
 (`crisp_gym/config/home.py`) that the robot returns to before and after each episode. The default
 is `TOUCH_TABLE`. In `deploy_vla.sh`, set `HOME_CONFIG`. Start from the pose the training
@@ -345,8 +360,9 @@ The output contains:
   per dimension, and labels such as `cartesian[3]`, `gripper` and `joints[6]`. A `*` marks the
   pair of statistics the normalizer uses, and the `range` column is the width of that pair.
 - **`ZERO RANGE` / `NEAR-ZERO RANGE` notes.** They mark a dimension that never changed in the
-  dataset, for example a gripper that stayed closed. Any deploy-time value that differs from that
-  constant normalizes to a huge number.
+  dataset, for example a gripper that never closed. Any deploy-time value that differs from that
+  constant normalizes to a huge number. Usually this means the env config differs from the one used
+  for recording (see "Use the same env config as for recording" above).
 - **The home pose check**, if you chose a pose. It shows each joint's normalized value. A joint
   marked `OUT OF RANGE` means the robot would start outside the training data.
 

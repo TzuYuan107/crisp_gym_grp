@@ -231,16 +231,45 @@ triggers a `WARNING` that names the dimension.
   state and the actions are still logged. Checked offline with GR00T-like raw state; not yet
   re-run with GR00T on the robot.
 
-#### Finding 1: gripper state has a zero range (under discussion)
+#### Finding 1: gripper state computed differently at deploy than in training (env config mismatch)
 
-- In the dataset, `observation.state.gripper` (state index 6) and the gripper action are always
-  exactly 0: min = max = 0, and q01/q99 differ by about 4e-14.
-- With a zero range, LeRobot divides by `eps = 1e-8`. A deploy reading of 0.0004 normalized to
-  8.2e4, and 1.0 normalizes to 2e8. This one input dominated Diffusion Policy's conditioning.
-  pi05 also gets a huge value, but it bins the state into 256 tokens, so the value is clipped.
-- **Current workaround:** `FORCE_GRIPPER_STATE = 0.0` in `vla_lerobot_policy.py` replaces the gripper
-  state with the training value before the preprocessor and rebuilds `observation.state`. The
-  recorded observation keeps the real reading. A long-term fix is still to be decided.
+**Rule:** deploy with the same env config settings the training dataset was recorded with.
+The env config decides how `get_obs()` builds each observation. If a setting differs, the policy
+gets inputs computed differently from its training data, even though the keys and shapes match
+and nothing raises an error. The dataset's `meta/crisp_meta.json` records the env config used
+for recording. At start-up, the inference worker compares it with the deploy env and logs
+`Mismatch in metadata for key '...'` for every difference. Treat these warnings as errors.
+
+`gripper_mode` is the example that broke Diffusion Policy:
+
+| `gripper_mode` | `observation.state.gripper` from `get_obs()` ([manipulator_env.py](../crisp_gym/envs/manipulator_env.py)) |
+|---|---|
+| `absolute_binary` (dataclass default) | `gripper.current_status`: exactly 0.0 (opening) or 1.0 (closing) |
+| `absolute_continuous` | `gripper.raw_value`: finger position in metres, e.g. 0.0004 |
+
+- **Recording:** `crisp_meta.json` of `IanHHH698/ian_telop_helloworld_v2` has
+  `"gripper_mode": "GripperMode.ABSOLUTE_BINARY"`. The gripper never closes in this task, so the
+  gripper state is exactly 0 in every frame. Its statistics are degenerate: min = max = 0, and
+  q01 = 4e-16, q99 = 3.96e-14. The quantiles are not real data values. LeRobot estimates them
+  from a 5000-bin histogram padded by ±1e-10 and interpolates inside the one occupied bin.
+- **Deploy:** `general_panda_follower.yaml` set `gripper_mode: "absolute_continuous"`, a YAML
+  override of the dataclass default, so `get_obs()` returned `raw_value = 0.00040779`.
+- **Effect:** with a zero range, `MIN_MAX` divides by `eps = 1e-8`, so 0.0004 normalized to
+  8.2e4. This one input overwhelmed Diffusion Policy's conditioning. pi05 (`QUANTILES`) got 2e10,
+  but its state tokenizer caps that at the top bin (token 255 instead of the training token
+  `-1`). A wrong but bounded input, which pi05 tolerated.
+- **Fix:** `gripper_mode: "absolute_binary"` in
+  [general_panda_follower.yaml](../crisp_gym/config/envs/general_panda_follower.yaml), matching
+  the dataset. The gripper state is then exactly 0.0, which normalizes to the training value for
+  both policies: DP −1, pi05 −1.02 (token `-1`). A temporary workaround that overwrote the
+  gripper state with 0.0 in `vla_lerobot_policy.py` was removed.
+- **Note:** `gripper_mode` changes only the observation. `step()` handles the binary and
+  continuous gripper actions the same way.
+- **Before deploying a checkpoint:** compare its dataset's `crisp_meta.json` with the env config
+  you deploy with (`gripper_mode`, cameras, `control_frequency`, state keys, orientation
+  representation), and look for `ZERO RANGE` / `NEAR-ZERO RANGE` dimensions with
+  `inspect_policy_stats.sh`. Those are the dimensions where any mismatch shows up as a huge
+  normalized value.
 
 #### Finding 2: home pose out of the training distribution
 
@@ -264,8 +293,9 @@ triggers a `WARNING` that names the dimension.
   0.785, just below the dataset range. `deploy_vla.py` has a new `--home-config` option (default
   `TOUCH_TABLE`) used by all four homing calls; `deploy_vla.sh` sets `HOME_CONFIG="TOUCH_TABLE_V1"`.
   `TOUCH_TABLE` itself is unchanged, so recording keeps its current pose.
-- **Verified on the robot:** with fixes 1 and 2, Diffusion Policy has no normalized state value
-  above 1.5 and completes the task.
+- **Verified on the robot:** with fix 2 and the gripper state at 0.0 (then by the temporary
+  workaround, now by `absolute_binary`), Diffusion Policy has no normalized state value above 1.5
+  and completes the task.
 - **Recommendation:** record and deploy from the same repository, or check the home pose with
   `inspect_policy_stats.py` (below) before deploying a checkpoint.
 
