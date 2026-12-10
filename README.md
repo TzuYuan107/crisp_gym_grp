@@ -206,7 +206,7 @@ For Slurm training (Apptainer), there is no terminal for the login prompt, so th
 launcher would stop. Export your Hugging Face token before submitting; `sbatch_policy.sh` forwards `HF_TOKEN` into the container. Use the IDs configured in the policy's `docker/docker_train_<policy>.sh`.
 `sbatch_policy.sh` picks the policy from the `POLICY` environment variable (default `pi05`) and runs `docker/docker_train_<policy>.sh` in `docker/<policy>.sif` if that file exists, otherwise in the shared `docker/policy.sif`:
 
-- Set train config in `docker_train_<policy>.sh`
+- Set train config in `docker_train_<policy>.sh` (the file must be executable: `chmod +x`)
 ```bash
 DATASET_REPO=huggingface-account/dataset-name
 POLICY_REPO=huggingface-account/model-name
@@ -229,8 +229,10 @@ Replace `<policy>` with your policy name (e.g. `smolvla`). First decide whether 
 already covers it:
 
 - **Same dependencies as PI0.5/GR00T** (the usual case): only add
-  `docker/docker_train_<policy>.sh` (use `docker_train_pi05.sh` as a template) and list it in the
-  `COPY` line of `docker/Dockerfile.policy`. Nothing else changes: `build_sif.sh`,
+  `docker/docker_train_<policy>.sh` (use `docker_train_pi05.sh` as a template), make it executable
+  with `chmod +x docker/docker_train_<policy>.sh` (otherwise `sbatch_policy.sh` fails with
+  `FATAL: permission denied`), and list it in the `COPY` line of `docker/Dockerfile.policy`.
+  Nothing else changes: `build_sif.sh`,
   `push_sif.sh` and `build_and_run_policy_docker.sh` already offer the shared image, and
   `POLICY=<policy> sbatch sbatch_policy.sh` finds the launcher by name.
 - **A new extra that resolves together with current env:** additionally add it to the install line in
