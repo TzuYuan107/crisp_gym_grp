@@ -180,7 +180,9 @@ def replay_dataset_on_robot(
 
                 for key in dataset.meta.camera_keys:
                     img = to_hwc_uint8_numpy(batch[key][i])
-                    img_entity = rr.Image(img).compress() if display_compressed_images else rr.Image(img)
+                    img_entity = (
+                        rr.Image(img).compress() if display_compressed_images else rr.Image(img)
+                    )
                     rr.log(key, entity=img_entity)
 
                 if ACTION in batch:
@@ -234,9 +236,7 @@ def replay_dataset_on_robot(
                 if not block and dt > 0:
                     time.sleep(dt)
 
-        logging.info(
-            f"Replay finished. Episodes: {episodes_replayed}, frames: {frames_replayed}"
-        )
+        logging.info(f"Replay finished. Episodes: {episodes_replayed}, frames: {frames_replayed}")
 
     except KeyboardInterrupt:
         logging.warning("Interrupted by user.")
@@ -449,7 +449,9 @@ def main() -> None:
         repo_id = repo_id_input
 
     if args.episode_index is None:
-        ep_input = input("Episode index (default: 0, type 'all' for all episodes): ").strip().lower()
+        ep_input = (
+            input("Episode index (default: 0, type 'all' for all episodes): ").strip().lower()
+        )
         if ep_input == "" or ep_input == "0":
             args.episode_index = 0
         elif ep_input == "all":

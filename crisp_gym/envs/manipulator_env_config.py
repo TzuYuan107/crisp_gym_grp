@@ -268,7 +268,10 @@ class ManipulatorEnvConfig(ABC):
                         else sensor_config
                     )
 
-        if "cartesian_control_param_config" in data and data["cartesian_control_param_config"] is not None:
+        if (
+            "cartesian_control_param_config" in data
+            and data["cartesian_control_param_config"] is not None
+        ):
             ccp_cfg = data["cartesian_control_param_config"]
             if isinstance(ccp_cfg, dict):
                 if "from_yaml" not in ccp_cfg:
@@ -314,12 +317,16 @@ class FrankaEnvConfig(ManipulatorEnvConfig, ABC):
 
     # Default controller configurations for Franka
     cartesian_control_param_config: Path | None = field(
-        default_factory=lambda: find_config("control/default_cartesian_impedance.yaml")
-        or CRISP_CONFIG_PATH / "control" / "default_cartesian_impedance.yaml"
+        default_factory=lambda: (
+            find_config("control/default_cartesian_impedance.yaml")
+            or CRISP_CONFIG_PATH / "control" / "default_cartesian_impedance.yaml"
+        )
     )
     joint_control_param_config: Path | None = field(
-        default_factory=lambda: find_config("control/joint_control.yaml")
-        or CRISP_CONFIG_PATH / "control" / "joint_control.yaml"
+        default_factory=lambda: (
+            find_config("control/joint_control.yaml")
+            or CRISP_CONFIG_PATH / "control" / "joint_control.yaml"
+        )
     )
 
 
@@ -333,13 +340,18 @@ class PandaEnvConfig(ManipulatorEnvConfig, ABC):
 
     # Default controller configurations for Franka
     cartesian_control_param_config: Path | None = field(
-        default_factory=lambda: find_config("control/default_cartesian_impedance.yaml")
-        or CRISP_CONFIG_PATH / "control" / "default_cartesian_impedance.yaml"
+        default_factory=lambda: (
+            find_config("control/default_cartesian_impedance.yaml")
+            or CRISP_CONFIG_PATH / "control" / "default_cartesian_impedance.yaml"
+        )
     )
     joint_control_param_config: Path | None = field(
-        default_factory=lambda: find_config("control/joint_control.yaml")
-        or CRISP_CONFIG_PATH / "control" / "joint_control.yaml"
+        default_factory=lambda: (
+            find_config("control/joint_control.yaml")
+            or CRISP_CONFIG_PATH / "control" / "joint_control.yaml"
+        )
     )
+
 
 @dataclass
 class NoCamPandaEnvConfig(PandaEnvConfig):
@@ -348,7 +360,8 @@ class NoCamPandaEnvConfig(PandaEnvConfig):
     gripper_config: GripperConfig | None = field(
         default_factory=lambda: GripperConfig.from_yaml(
             path=(
-                find_config("grippers/panda_gripper.yaml") or CRISP_CONFIG_PATH / "grippers" / "panda_gripper.yaml"
+                find_config("grippers/panda_gripper.yaml")
+                or CRISP_CONFIG_PATH / "grippers" / "panda_gripper.yaml"
             ).resolve()
         )
     )
@@ -363,7 +376,8 @@ class OnlyWristCamPandaEnvConfig(PandaEnvConfig):
     gripper_config: GripperConfig | None = field(
         default_factory=lambda: GripperConfig.from_yaml(
             path=(
-                find_config("grippers/panda_gripper.yaml") or CRISP_CONFIG_PATH / "grippers" / "panda_gripper.yaml"
+                find_config("grippers/panda_gripper.yaml")
+                or CRISP_CONFIG_PATH / "grippers" / "panda_gripper.yaml"
             ).resolve()
         )
     )
@@ -380,6 +394,7 @@ class OnlyWristCamPandaEnvConfig(PandaEnvConfig):
         ]
     )
 
+
 @dataclass
 class FrankaGripperPandaEnvConfig(PandaEnvConfig):
     """Custom Panda Gym Environment Configuration for Panda with an Franka gripper and cameras."""
@@ -390,7 +405,8 @@ class FrankaGripperPandaEnvConfig(PandaEnvConfig):
     gripper_config: GripperConfig | None = field(
         default_factory=lambda: GripperConfig.from_yaml(
             path=(
-                find_config("grippers/panda_gripper.yaml") or CRISP_CONFIG_PATH / "grippers" / "panda_gripper.yaml"
+                find_config("grippers/panda_gripper.yaml")
+                or CRISP_CONFIG_PATH / "grippers" / "panda_gripper.yaml"
             ).resolve()
         )
     )
@@ -423,7 +439,8 @@ class LeftPandaEnvConfig(FrankaGripperPandaEnvConfig):
     gripper_config: GripperConfig | None = field(
         default_factory=lambda: GripperConfig.from_yaml(
             path=(
-                find_config("grippers/gripper_left.yaml") or CRISP_CONFIG_PATH / "grippers" / "gripper_left.yaml"
+                find_config("grippers/gripper_left.yaml")
+                or CRISP_CONFIG_PATH / "grippers" / "gripper_left.yaml"
             ).resolve()
         )
     )
@@ -447,6 +464,7 @@ class LeftPandaEnvConfig(FrankaGripperPandaEnvConfig):
         ]
     )
 
+
 @dataclass
 class NoCamNoGripperPandaEnvConfig(PandaEnvConfig):
     """Panda Gym Environment Configuration without cameras and gripper."""
@@ -457,6 +475,7 @@ class NoCamNoGripperPandaEnvConfig(PandaEnvConfig):
     camera_configs: List[CameraConfig] = field(default_factory=lambda: [])
 
     gripper_mode: GripperMode | str = GripperMode.NONE
+
 
 def make_env_config(
     env_type: str,

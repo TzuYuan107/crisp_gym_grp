@@ -219,11 +219,14 @@ def main():
         # Prepare environment and leader
         if isinstance(leader, TeleopRobot):
             leader.prepare_for_teleop()
-            leader.robot.home(blocking=False, home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise))
+            leader.robot.home(
+                blocking=False,
+                home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise),
+            )
 
         env.wait_until_ready()
         env.home(home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise))
-        #env.home()
+        # env.home()
         env.reset()
 
         tasks = list(args.tasks)
@@ -231,15 +234,20 @@ def main():
         def on_start():
             """Hook function to be called when starting a new episode."""
             env.robot.reset_targets()
-            env.robot.home(blocking=False, home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise))
+            env.robot.home(
+                blocking=False,
+                home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise),
+            )
             env.reset()
 
             if isinstance(leader, TeleopRobot):
                 # TODO: @danielsanjosepro: allow user to change controllers based on config
-                
-                    
+
                 leader.robot.reset_targets()
-                leader.robot.home(blocking=False, home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise))
+                leader.robot.home(
+                    blocking=False,
+                    home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise),
+                )
                 leader.robot.cartesian_controller_parameters_client.load_param_config(
                     leader.config.gravity_compensation_controller
                 )
@@ -249,11 +257,11 @@ def main():
 
                 if leader.gripper is not None:
                     leader.gripper.disable_torque()
-        
+
         def in_process():
-            
+
             env.robot.robot_mode_monitor()
-            
+
             if isinstance(leader, TeleopRobot):
                 leader.robot.robot_mode_monitor()
 
@@ -262,46 +270,44 @@ def main():
             env.robot.reset_targets()
             random_home = HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise)
             env.robot.home(blocking=False, home_config=random_home)
-            #env.robot.home(blocking=False)
+            # env.robot.home(blocking=False)
             if isinstance(leader, TeleopRobot):
                 leader.robot.reset_targets()
                 # Activate incase leader should go to the random home as well
                 leader.robot.home(blocking=False, home_config=random_home)
-                #leader.robot.home(blocking=False)
+                # leader.robot.home(blocking=False)
                 leader.gripper.open()
             env.gripper.open()
 
         with recording_manager:
             while not recording_manager.done():
-               
-                    logger.info(
-                        f"→ Episode {recording_manager.episode_count + 1} / {recording_manager.num_episodes}"
+                logger.info(
+                    f"→ Episode {recording_manager.episode_count + 1} / {recording_manager.num_episodes}"
+                )
+
+                # Create a new teleop function for each episode to reset internal variables
+                teleop_fn = None
+                if isinstance(leader, TeleopRobot):
+                    teleop_fn = make_teleop_fn(env, leader)
+                elif isinstance(leader, TeleopStreamedPose) and isinstance(
+                    env, ManipulatorCartesianEnv
+                ):
+                    teleop_fn = make_teleop_streamer_fn(env, leader)
+                else:
+                    raise ValueError(
+                        "Streamed teleop is only compatible with Cartesian control. Please disable joint control."
                     )
 
-                    # Create a new teleop function for each episode to reset internal variables
-                    teleop_fn = None
-                    if isinstance(leader, TeleopRobot):
-                        teleop_fn = make_teleop_fn(env, leader)
-                    elif isinstance(leader, TeleopStreamedPose) and isinstance(
-                        env, ManipulatorCartesianEnv
-                    ):
-                        teleop_fn = make_teleop_streamer_fn(env, leader)
-                    else:
-                        raise ValueError(
-                            "Streamed teleop is only compatible with Cartesian control. Please disable joint control."
-                        )
+                task = tasks[np.random.randint(0, len(tasks))] if tasks else "No task specified."
+                logger.info(f"▷ Task: {task}")
 
-                    task = tasks[np.random.randint(0, len(tasks))] if tasks else "No task specified."
-                    logger.info(f"▷ Task: {task}")
-
-                    recording_manager.record_episode(
-                        data_fn=teleop_fn,
-                        task=task,
-                        on_start=on_start,
-                        in_process=in_process,
-                        on_end=on_end,
-                    )
-                
+                recording_manager.record_episode(
+                    data_fn=teleop_fn,
+                    task=task,
+                    on_start=on_start,
+                    in_process=in_process,
+                    on_end=on_end,
+                )
 
         if isinstance(leader, TeleopRobot):
             logger.info("Homing leader.")
@@ -320,7 +326,7 @@ def main():
             "Please check if the robot container is running and the namespace is correct."
             "\nYou can check the topics using `ros2 topic list` command."
         )
-        
+
     except Exception as e:
         logger.exception(f"An error occurred during recording: {e}.")
 
@@ -331,12 +337,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
-    
-    
-    
-    
-    
-    
-    
-    
