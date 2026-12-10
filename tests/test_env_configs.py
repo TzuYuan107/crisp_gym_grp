@@ -1,0 +1,123 @@
+"""Tests for the follower environment YAML configurations in crisp_gym/config/envs/.
+
+These only build config objects; no robot, ROS bring-up or GPU is needed.
+
+Run with:
+    pixi run -e jazzy-lerobot python -m unittest discover -s tests -v
+"""
+
+import unittest
+from pathlib import Path
+
+try:
+    from crisp_py.robot.robot_config import PandaConfig
+
+    from crisp_gym.envs.manipulator_env_config import (
+        STRING_TO_CONFIG,
+        list_env_configs,
+        make_env_config,
+    )
+    from crisp_gym.util.gripper_mode import GripperMode
+except ModuleNotFoundError as e:  # e.g. the lint-only "dev" environment
+    raise unittest.SkipTest(f"missing dependency: {e.name}") from e
+
+ENVS_DIR = Path(__file__).resolve().parents[1] / "crisp_gym" / "config" / "envs"
+
+# Values of the Python classes these YAML files replaced.
+FORMER_CLASS_CONFIGS = {
+    "left_frankagripper_panda": {
+        "gripper_mode": GripperMode.ABSOLUTE_BINARY,
+        "max_episode_steps": 1000,
+        "gripper_max_value": 0.08,
+        "gripper_joint_state_topic": "/left/gripper/joint_states",
+        "cameras": [("primary", [256, 342]), ("wrist", [256, 342])],
+    },
+    "only_wrist_cam_panda": {
+        "gripper_mode": GripperMode.ABSOLUTE_BINARY,
+        "max_episode_steps": None,
+        "gripper_max_value": 0.065,
+        "gripper_joint_state_topic": "gripper/joint_states",
+        "cameras": [("camera", [256, 256])],
+    },
+    "no_cam_panda": {
+        "gripper_mode": GripperMode.ABSOLUTE_BINARY,
+        "max_episode_steps": None,
+        "gripper_max_value": 0.065,
+        "gripper_joint_state_topic": "gripper/joint_states",
+        "cameras": [],
+    },
+    "no_cam_no_gripper_panda": {
+        "gripper_mode": GripperMode.NONE,
+        "max_episode_steps": None,
+        "gripper_max_value": 1,
+        "gripper_joint_state_topic": "joint_states",
+        "cameras": [],
+    },
+}
+
+# Defaults used by the follower-config prompts in the recording / deploy / replay scripts.
+SCRIPT_DEFAULTS = ["left_frankagripper_panda", "general_panda_follower"]
+
+
+class EnvYamlConfigTest(unittest.TestCase):
+    """Checks that the env YAML files load and keep their expected values."""
+
+    def test_every_env_yaml_loads(self):
+        """Every YAML file in config/envs builds a ManipulatorEnvConfig."""
+        names = sorted(p.stem for p in ENVS_DIR.glob("*.yaml"))
+        self.assertTrue(names)
+        for name in names:
+            with self.subTest(env=name):
+                make_env_config(name)
+
+    def test_former_class_configs(self):
+        """The YAML files keep the values of the classes they replaced."""
+        for name, expected in FORMER_CLASS_CONFIGS.items():
+            with self.subTest(env=name):
+                config = make_env_config(name)
+
+                self.assertEqual(config.control_frequency, 30.0)
+                self.assertEqual(config.gripper_mode, expected["gripper_mode"])
+                self.assertEqual(config.max_episode_steps, expected["max_episode_steps"])
+
+                self.assertEqual(config.robot_config, PandaConfig())
+
+                self.assertEqual(config.gripper_config.min_value, 0)
+                self.assertEqual(config.gripper_config.max_value, expected["gripper_max_value"])
+                self.assertEqual(
+                    config.gripper_config.joint_state_topic, expected["gripper_joint_state_topic"]
+                )
+
+                cameras = [(c.camera_name, c.resolution) for c in config.camera_configs]
+                self.assertEqual(cameras, expected["cameras"])
+
+                self.assertEqual(
+                    config.cartesian_control_param_config.name,
+                    "default_cartesian_impedance.yaml",
+                )
+                self.assertEqual(config.joint_control_param_config.name, "joint_control.yaml")
+
+
+class ListEnvConfigsTest(unittest.TestCase):
+    """Checks the list of env configs shown in the script prompts."""
+
+    def test_yaml_configs_sorted_and_unique(self):
+        """YAML configs are sorted without duplicates, independent of the file system."""
+        yaml_configs = list_env_configs()[len(STRING_TO_CONFIG) :]
+        self.assertEqual(yaml_configs, sorted(set(yaml_configs)))
+
+    def test_contains_former_class_configs(self):
+        """The names of the former classes are still selectable."""
+        configs = list_env_configs()
+        for name in FORMER_CLASS_CONFIGS:
+            self.assertIn(name, configs)
+
+    def test_script_defaults_exist(self):
+        """The prompt defaults used by the scripts exist."""
+        configs = list_env_configs()
+        for name in SCRIPT_DEFAULTS:
+            self.assertIn(name, configs)
+
+
+if __name__ == "__main__":
+    unittest.main()

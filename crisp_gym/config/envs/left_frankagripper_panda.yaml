@@ -1,0 +1,30 @@
+# Panda follower on the left with a Franka gripper and two cameras (third-person + wrist).
+# Formerly the LeftPandaEnvConfig class in crisp_gym/envs/manipulator_env_config.py.
+control_frequency: 30.0
+gripper_mode: "absolute_binary"
+max_episode_steps: 1000
+
+cartesian_control_param_config:
+  from_yaml: control/default_cartesian_impedance.yaml
+joint_control_param_config:
+  from_yaml: control/joint_control.yaml
+
+# PandaConfig defaults (home_config, frames, joint names, time_to_home)
+robot_config:
+  robot_type: "panda"
+
+gripper_config:
+  # Provided by the crisp_py package (crisp_py/config/grippers/gripper_left.yaml)
+  from_yaml: grippers/gripper_left.yaml
+
+camera_configs:
+  - camera_name: "primary"
+    camera_frame: "primary_link"
+    resolution: [256, 342]
+    camera_color_image_topic: "/camera/third_person_camera/color/image_raw"
+    camera_color_info_topic: "/camera/third_person_camera/color/camera_info"
+  - camera_name: "wrist"
+    camera_frame: "wrist_link"
+    resolution: [256, 342]
+    camera_color_image_topic: "/camera/wrist_camera/color/image_raw"
+    camera_color_info_topic: "/camera/wrist_camera/color/camera_info"

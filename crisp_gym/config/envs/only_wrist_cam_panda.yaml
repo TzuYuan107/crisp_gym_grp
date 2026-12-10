@@ -1,0 +1,23 @@
+# Panda follower with the Panda gripper and only a wrist camera.
+# Formerly the OnlyWristCamPandaEnvConfig class in crisp_gym/envs/manipulator_env_config.py.
+control_frequency: 30.0
+gripper_mode: "absolute_binary"
+
+cartesian_control_param_config:
+  from_yaml: control/default_cartesian_impedance.yaml
+joint_control_param_config:
+  from_yaml: control/joint_control.yaml
+
+# PandaConfig defaults (home_config, frames, joint names, time_to_home)
+robot_config:
+  robot_type: "panda"
+
+gripper_config:
+  from_yaml: grippers/panda_gripper.yaml
+
+camera_configs:
+  - camera_name: "camera"
+    camera_frame: "wrist_link"
+    resolution: [256, 256]
+    camera_color_image_topic: "/camera/wrist_camera/color/image_raw"
+    camera_color_info_topic: "/camera/wrist_camera/color/camera_info"

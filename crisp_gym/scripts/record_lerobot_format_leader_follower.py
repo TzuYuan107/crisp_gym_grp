@@ -161,7 +161,7 @@ def main():
         args.follower_config = prompt.prompt(
             "Please enter the follower robot configuration name.",
             options=follower_configs,
-            default=follower_configs[0],
+            default="left_frankagripper_panda",
         )
         logger.info(f"Using follower configuration: {args.follower_config}")
 

@@ -1,0 +1,18 @@
+# Panda follower with the Panda gripper and no cameras.
+# Formerly the NoCamPandaEnvConfig class in crisp_gym/envs/manipulator_env_config.py.
+control_frequency: 30.0
+gripper_mode: "absolute_binary"
+
+cartesian_control_param_config:
+  from_yaml: control/default_cartesian_impedance.yaml
+joint_control_param_config:
+  from_yaml: control/joint_control.yaml
+
+# PandaConfig defaults (home_config, frames, joint names, time_to_home)
+robot_config:
+  robot_type: "panda"
+
+gripper_config:
+  from_yaml: grippers/panda_gripper.yaml
+
+camera_configs: []

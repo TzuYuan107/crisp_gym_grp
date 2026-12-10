@@ -306,10 +306,14 @@ class ManipulatorEnvConfig(ABC):
         return cls(**data)
 
 
-# === Franka Robotics FR3 Environment Configurations ===
+# === Base classes for environment configs written in Python ===
+# Env configs are normally YAML files in crisp_gym/config/envs/. These classes let you write one
+# as a Python class instead: they fill in robot_config and the controller parameter files for
+# the robot. Subclass one, override the defaults you need, and register it in STRING_TO_CONFIG
+# (see the example at the end of this file). FrankaEnvConfig is also used by examples/00-02.
 @dataclass(kw_only=True)
 class FrankaEnvConfig(ManipulatorEnvConfig, ABC):
-    """Franka Gym Environment Configuration."""
+    """Franka Robotics FR3 Gym Environment Configuration."""
 
     control_frequency: float = 30.0
 
@@ -332,13 +336,13 @@ class FrankaEnvConfig(ManipulatorEnvConfig, ABC):
 
 @dataclass(kw_only=True)
 class PandaEnvConfig(ManipulatorEnvConfig, ABC):
-    """Franka Gym Environment Configuration."""
+    """Franka Emika Panda Gym Environment Configuration."""
 
     control_frequency: float = 30.0
 
     robot_config: RobotConfig = field(default_factory=lambda: PandaConfig())
 
-    # Default controller configurations for Franka
+    # Default controller configurations for Panda
     cartesian_control_param_config: Path | None = field(
         default_factory=lambda: (
             find_config("control/default_cartesian_impedance.yaml")
@@ -351,130 +355,6 @@ class PandaEnvConfig(ManipulatorEnvConfig, ABC):
             or CRISP_CONFIG_PATH / "control" / "joint_control.yaml"
         )
     )
-
-
-@dataclass
-class NoCamPandaEnvConfig(PandaEnvConfig):
-    """Franka Gym Environment Configuration."""
-
-    gripper_config: GripperConfig | None = field(
-        default_factory=lambda: GripperConfig.from_yaml(
-            path=(
-                find_config("grippers/panda_gripper.yaml")
-                or CRISP_CONFIG_PATH / "grippers" / "panda_gripper.yaml"
-            ).resolve()
-        )
-    )
-
-    camera_configs: List[CameraConfig] = field(default_factory=lambda: [])
-
-
-@dataclass
-class OnlyWristCamPandaEnvConfig(PandaEnvConfig):
-    """Franka Gym Environment Configuration."""
-
-    gripper_config: GripperConfig | None = field(
-        default_factory=lambda: GripperConfig.from_yaml(
-            path=(
-                find_config("grippers/panda_gripper.yaml")
-                or CRISP_CONFIG_PATH / "grippers" / "panda_gripper.yaml"
-            ).resolve()
-        )
-    )
-
-    camera_configs: List[CameraConfig] = field(
-        default_factory=lambda: [
-            CameraConfig(
-                camera_name="camera",
-                camera_frame="wrist_link",
-                resolution=[256, 256],
-                camera_color_image_topic="/camera/wrist_camera/color/image_raw",
-                camera_color_info_topic="/camera/wrist_camera/color/camera_info",
-            ),
-        ]
-    )
-
-
-@dataclass
-class FrankaGripperPandaEnvConfig(PandaEnvConfig):
-    """Custom Panda Gym Environment Configuration for Panda with an Franka gripper and cameras."""
-
-    # The aloha gripper can be controlled in a continuous manner, so we set this to True.
-    # For more information on the gripper, check: https://github.com/TUM-LSY/aloha4franka
-
-    gripper_config: GripperConfig | None = field(
-        default_factory=lambda: GripperConfig.from_yaml(
-            path=(
-                find_config("grippers/panda_gripper.yaml")
-                or CRISP_CONFIG_PATH / "grippers" / "panda_gripper.yaml"
-            ).resolve()
-        )
-    )
-    camera_configs: List[CameraConfig] = field(
-        default_factory=lambda: [
-            CameraConfig(
-                camera_name="primary",
-                camera_frame="primary_link",
-                resolution=[256, 256],
-                camera_color_image_topic="/camera/third_person_camera/color/image_raw",
-                camera_color_info_topic="/camera/third_person_camera/color/camera_info",
-            ),
-            CameraConfig(
-                camera_name="wrist",
-                camera_frame="wrist_link",
-                resolution=[256, 256],
-                camera_color_image_topic="/camera/wrist_camera/color/image_rect_raw",
-                camera_color_info_topic="/camera/wrist_camera/color/camera_info",
-            ),
-        ]
-    )
-
-    max_episode_steps: int | None = 1000
-
-
-@dataclass
-class LeftPandaEnvConfig(FrankaGripperPandaEnvConfig):
-    """Custom Panda Gym Environment Configuration for the left robot with an Aloha gripper and cameras."""
-
-    gripper_config: GripperConfig | None = field(
-        default_factory=lambda: GripperConfig.from_yaml(
-            path=(
-                find_config("grippers/gripper_left.yaml")
-                or CRISP_CONFIG_PATH / "grippers" / "gripper_left.yaml"
-            ).resolve()
-        )
-    )
-
-    camera_configs: List[CameraConfig] = field(
-        default_factory=lambda: [
-            CameraConfig(
-                camera_name="primary",
-                camera_frame="primary_link",
-                resolution=[256, 342],
-                camera_color_image_topic="/camera/third_person_camera/color/image_raw",
-                camera_color_info_topic="/camera/third_person_camera/color/camera_info",
-            ),
-            CameraConfig(
-                camera_name="wrist",
-                camera_frame="wrist_link",
-                resolution=[256, 342],
-                camera_color_image_topic="/camera/wrist_camera/color/image_raw",
-                camera_color_info_topic="/camera/wrist_camera/color/camera_info",
-            ),
-        ]
-    )
-
-
-@dataclass
-class NoCamNoGripperPandaEnvConfig(PandaEnvConfig):
-    """Panda Gym Environment Configuration without cameras and gripper."""
-
-    gripper_config: GripperConfig | None = field(
-        default_factory=lambda: GripperConfig(min_value=0, max_value=1)
-    )
-    camera_configs: List[CameraConfig] = field(default_factory=lambda: [])
-
-    gripper_mode: GripperMode | str = GripperMode.NONE
 
 
 def make_env_config(
@@ -512,16 +392,54 @@ def make_env_config(
 
 
 def list_env_configs() -> list[str]:
-    """List all available environment configurations."""
+    """List all available environment configurations.
+
+    Predefined configurations come first, then the YAML configurations found in the ``envs``
+    folder of every CRISP config path, sorted by name so the order does not depend on the file
+    system.
+    """
     predefined = list(STRING_TO_CONFIG.keys())
     other = list_configs_in_folder("envs")
-    yaml_configs = [file.stem for file in other if file.suffix == ".yaml"]
+    yaml_configs = sorted({file.stem for file in other if file.suffix == ".yaml"})
     return predefined + yaml_configs
 
 
-STRING_TO_CONFIG = {
-    "left_frankagripper_panda": LeftPandaEnvConfig,
-    "only_wrist_cam_panda": OnlyWristCamPandaEnvConfig,
-    "no_cam_panda": NoCamPandaEnvConfig,
-    "no_cam_no_gripper_panda": NoCamNoGripperPandaEnvConfig,
-}
+# === Registered Python env configs ===
+# Env configs are normally YAML files in crisp_gym/config/envs/; prefer those. Use a Python class
+# only when YAML cannot express the config, e.g. a value that has to be computed. To add one,
+# subclass PandaEnvConfig or FrankaEnvConfig, override the defaults you need, and register it
+# below under a name:
+#
+#   @dataclass
+#   class MyPandaEnvConfig(PandaEnvConfig):
+#       """Panda follower with the left gripper and only a wrist camera."""
+#
+#       gripper_config: GripperConfig | None = field(
+#           default_factory=lambda: GripperConfig.from_yaml(
+#               path=find_config("grippers/gripper_left.yaml")
+#           )
+#       )
+#       camera_configs: List[CameraConfig] = field(
+#           default_factory=lambda: [
+#               CameraConfig(
+#                   camera_name="wrist",
+#                   camera_frame="wrist_link",
+#                   resolution=[256, 256],
+#                   camera_color_image_topic="/camera/wrist_camera/color/image_raw",
+#                   camera_color_info_topic="/camera/wrist_camera/color/camera_info",
+#               ),
+#           ]
+#       )
+#       max_episode_steps: int | None = 1000
+#
+#   STRING_TO_CONFIG = {"my_panda_env": MyPandaEnvConfig}
+#
+# Then `make_env_config("my_panda_env")` or `--follower-config my_panda_env` selects it.
+# - Use a name that has no YAML file in config/envs/: a registered name takes precedence, and
+#   the YAML file with that name would be ignored without a warning.
+# - make_env_config() builds the class from its defaults; it does not read any YAML file.
+#   Keyword overrides still apply, e.g. make_env_config("my_panda_env", control_frequency=15.0).
+# - Registered names are listed first in the follower-config prompt.
+# Before the YAML files, the Panda configs (LeftPandaEnvConfig, NoCamPandaEnvConfig, ...) were
+# classes like this; see `git show 624433d:crisp_gym/envs/manipulator_env_config.py`.
+STRING_TO_CONFIG: dict[str, type[ManipulatorEnvConfig]] = {}

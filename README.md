@@ -73,6 +73,10 @@ pixi run -e jazzy-lerobot crisp-record-leader-follower \
 
 Once the recording interface opens, you can select your hardware settings for the teleoperation **leader** and **follower**. For detailed instructions on how to set up your own leader and follower configurations, please check the yaml files in the crisp_gym_grp/crisp_gym/config/envs/general_panda_follower.yaml, crisp_gym_grp/crisp_gym/config/teleop/general_panda_leader.yaml.
 
+All follower configurations (e.g. `left_frankagripper_panda`, `no_cam_panda`) are YAML files in `crisp_gym/config/envs/`; the name you select is the file name without `.yaml`. The prompt lists them in alphabetical order.
+
+A follower configuration can also be a Python class, for a config that YAML cannot express (e.g. a value that has to be computed). Subclass `PandaEnvConfig` (or `FrankaEnvConfig` for an FR3) in [manipulator_env_config.py](crisp_gym/envs/manipulator_env_config.py), override the defaults you need, and register it in `STRING_TO_CONFIG`; the comment above `STRING_TO_CONFIG` has a full example. Give it a name that has no YAML file: a registered name takes precedence, and the YAML file with that name is ignored without a warning. Registered classes are listed first in the prompt.
+
 You can use the `--resume` flag to continue recording to an existing dataset. Additionally, use the `--recording-manager-type` argument to choose between `keyboard` or `ros` control. If you select `ros`, you can manage the recording process directly using the buttons on the leader arm.
 
 ```bash

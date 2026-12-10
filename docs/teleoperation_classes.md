@@ -292,7 +292,7 @@ default, while each collected observation supplies an image array.
 - Leader and factory: [crisp_gym/teleop/teleop_robot.py](../crisp_gym/teleop/teleop_robot.py)
 - Base environment, Cartesian follower, and factory: [crisp_gym/envs/manipulator_env.py](../crisp_gym/envs/manipulator_env.py)
 - Leader configuration: [crisp_gym/teleop/teleop_robot_config.py](../crisp_gym/teleop/teleop_robot_config.py)
-- Follower configuration: [crisp_gym/envs/manipulator_env_config.py](../crisp_gym/envs/manipulator_env_config.py)
+- Follower configuration: YAML files in [crisp_gym/config/envs/](../crisp_gym/config/envs/), loaded by [crisp_gym/envs/manipulator_env_config.py](../crisp_gym/envs/manipulator_env_config.py)
 - Teleoperation closure: [crisp_gym/record/record_functions.py](../crisp_gym/record/record_functions.py)
 - Recording manager and writer: [crisp_gym/record/recording_manager.py](../crisp_gym/record/recording_manager.py)
 - Dataset feature schema: [crisp_gym/util/lerobot_features.py](../crisp_gym/util/lerobot_features.py)

@@ -464,7 +464,7 @@ def main() -> None:
         args.env_type = prompt.prompt(
             "Please select the follower robot environment configuration.",
             options=env_configs,
-            default=env_configs[0] if env_configs else None,
+            default="left_frankagripper_panda",
         )
 
     if args.namespace is None:
