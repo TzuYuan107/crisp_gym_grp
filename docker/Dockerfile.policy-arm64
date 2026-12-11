@@ -50,9 +50,9 @@ RUN uv venv --python python${PYTHON_VERSION}
 COPY docker/training-constraints-arm64.txt training-constraints.txt
 RUN uv pip install --no-cache --extra-index-url https://download.pytorch.org/whl/cu128 \
     --index-strategy unsafe-best-match \
-    -c training-constraints.txt "lerobot[pi,groot,diffusion,training]==0.7.0"
+    -c training-constraints.txt "lerobot[pi,groot,diffusion,fastwam,training]==0.7.0"
 RUN find .venv -name ptxas -exec chmod +x {} +
 
-COPY --chown=user_lerobot:user_lerobot docker/docker_train_pi05.sh docker/docker_train_groot.sh docker/docker_train_dp.sh docker/
+COPY --chown=user_lerobot:user_lerobot docker/docker_train_pi05.sh docker/docker_train_groot.sh docker/docker_train_dp.sh docker/docker_train_fastwam.sh docker/
 
 CMD ["/bin/bash"]

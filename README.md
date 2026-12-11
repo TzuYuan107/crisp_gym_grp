@@ -99,14 +99,14 @@ When using the ROS manager, you can control the recording using the buttons on t
 ## Fine-tuning
 We strongly recommend you to train it via docker-style setting.
 ### Train via Docker
-Related filed. Change `<policy>` to the name you want if need new policy in future. Here we support pi05, groot n1.7 and diffusion policy (`dp`) with one dockerfile.
+Related filed. Change `<policy>` to the name you want if need new policy in future. Here we support pi05, groot n1.7, diffusion policy (`dp`) and FastWAM (`fastwam`) with one dockerfile.
 - `docker/Dockerfile.<policy>`: Define docker environment for policy
 - `docker/build_and_run_policy_docker.sh`: Build and run container based on image
 - `docker/docker_train_<policy>.sh`: Train specific policy
 
 #### 1. Docker Env Setting (Build image and run container)
-PI0.5, GR00T N1.7 and Diffusion Policy share **one image** (`Dockerfile.policy` / `policy.def`, installing
-`lerobot[pi,groot,diffusion,training]==0.7.0`), matching the `jazzy-policy` Pixi environment. Only the
+PI0.5, GR00T N1.7, Diffusion Policy and FastWAM share **one image** (`Dockerfile.policy` / `policy.def`, installing
+`lerobot[pi,groot,diffusion,fastwam,training]==0.7.0`), matching the `jazzy-policy` Pixi environment. Only the
 launcher `docker/docker_train_<policy>.sh` differs per policy (dataset/policy IDs and `lerobot-train` arguments).
 
 To simplify the setup, use the provided automation script to build your image and launch the container
@@ -140,19 +140,21 @@ login inside a container is lost when the container is removed. Run one launcher
 ./docker/docker_train_groot.sh
 # train script for diffusion policy
 ./docker/docker_train_dp.sh
+# train script for FastWAM (needs a large GPU, see "Example: adding FastWAM")
+./docker/docker_train_fastwam.sh
 ```
 
 
 ### Train via Apptainer (`docker/*.sif`)
-Related filed. Change `<policy>` to the name you want if need new policy in future. Here we support pi05, groot n1.7 and diffusion policy (`dp`) with one `.def` file.
+Related filed. Change `<policy>` to the name you want if need new policy in future. Here we support pi05, groot n1.7, diffusion policy (`dp`) and FastWAM (`fastwam`) with one `.def` file.
 - `docker/<policy>.def`: Define apptainer environment for policy
 - `docker/build_sif.sh`: Build .sif file based on .def file. Also run sif_common.sif 
 - `docker/push_sif.sh`: Push the build .sif file to remote. Allow cluster to download from there.
 - `sbatch_policy.sh`: Use slurm to train with apptainer on cluster
 
 #### 1. Apptainer Setting (Build image and run container)
-PI0.5, GR00T N1.7 and Diffusion Policy share **one def** (`policy.def`, installing
-`lerobot[pi,groot,diffusion,training]==0.7.0`), matching the `jazzy-policy` Pixi environment.
+PI0.5, GR00T N1.7, Diffusion Policy and FastWAM share **one def** (`policy.def`, installing
+`lerobot[pi,groot,diffusion,fastwam,training]==0.7.0`), matching the `jazzy-policy` Pixi environment.
 
 To simplify the setup, use the provided automation script to build your image and launch the container
 (it lists every `docker/~.def*`):
@@ -225,6 +227,9 @@ mkdir -p .logs # for checking train log
 sbatch sbatch_policy.sh                                       # pi05, default
 POLICY=groot sbatch --job-name=groot_training sbatch_policy.sh  # GR00T N1.7
 POLICY=dp sbatch --job-name=dp_training sbatch_policy.sh        # Diffusion Policy
+# FastWAM: sbatch_policy.sh requests one 24 GB RTX 4090, too small for full fine-tuning.
+# Request a larger GPU on the command line (the type name depends on your cluster):
+POLICY=fastwam sbatch --job-name=fastwam_training --gres=gpu:<gpu_type>:1 sbatch_policy.sh
 ```
 
 ### Adding a new policy
@@ -275,6 +280,37 @@ base model, so it trains from scratch and needs many more steps (e.g. 100k).
    `--policy.type=diffusion --ema.type=warmup` (EMA weights are recommended for diffusion).
    Edit `DATASET_REPO` / `POLICY_REPO`, then run `./docker/docker_train_dp.sh`, or on Slurm
    `POLICY=dp sbatch sbatch_policy.sh`.
+
+#### Example: adding FastWAM
+
+FastWAM (`--policy.type=fastwam`) fits the shared image. Its `fastwam` extra only needs
+transformers and diffusers, which `pi`, `groot` and `diffusion` already install. Adding `fastwam`
+to `pixi.toml`, `docker/Dockerfile.policy`, `docker/Dockerfile.policy-arm64` and `docker/policy.def`
+does not change the installed packages. An image built before this change already trains FastWAM,
+because the launchers run from the mounted repository. Rebuild only to have the launcher copied into
+the Docker image.
+
+[docker/docker_train_fastwam.sh](docker/docker_train_fastwam.sh) fine-tunes from
+`lerobot/fastwam_base`, which is used automatically. Before training, set these at the top of
+the file:
+
+- `DATASET_REPO` / `POLICY_REPO`.
+- `ACTION_DIM` / `PROPRIO_DIM`: the lengths of `action` and `observation.state` in the dataset's
+  `meta/info.json`. The defaults (7 / 20) match `IanHHH698/ian_telop_helloworld_v2`.
+- `IMAGE_SIZE`: `[224,448]` for 2 cameras. Each camera is resized to 224 × (448 / number of
+  cameras), and the widths must add up exactly, so use `[224,672]` for 3 cameras.
+- `LOW_VRAM`: see below.
+
+The first run downloads about 26 GB into the Hugging Face cache: `lerobot/fastwam_base` (12 GB),
+the Wan2.2 VAE and UMT5-XXL text encoder (14 GB). None of these repositories is gated. Each
+checkpoint holds a ~12 GB model plus the optimizer state, so check your disk quota.
+
+**GPU memory:** full fine-tuning (`LOW_VRAM=false`) trains the ~5B Wan video expert together with
+the action expert. By estimate (not measured) this needs an 80 GB-class GPU: the trainable weights
+alone are 12 GB in bf16, plus as much again for gradients, the optimizer state and the 11 GB text
+encoder. `LOW_VRAM=true` freezes the video
+expert, drops the video loss and runs the text encoder on the CPU. Then only the action expert
+trains, and each step is slower. It has not been tested on a 24 GB GPU.
 
 ---
 

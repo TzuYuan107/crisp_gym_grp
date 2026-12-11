@@ -81,7 +81,7 @@ retained if the build fails.
 ### One image for both policies
 
 [policy.def](../docker/policy.def) and [Dockerfile.policy](../docker/Dockerfile.policy) install
-`lerobot[pi,groot,training]==0.7.0` under [training-constraints.txt](../docker/training-constraints.txt)
+`lerobot[pi,groot,diffusion,fastwam,training]==0.7.0` under [training-constraints.txt](../docker/training-constraints.txt)
 (ffmpeg 8 PPA), mirroring the `jazzy-policy` Pixi environment. The v0.4.4 separate images were needed
 because `pi` and `groot` conflicted; in 0.7.0 both share `transformers-dep`, so the Dockerfiles
 differed only in the extra. Policy-specific settings live in
@@ -94,6 +94,44 @@ it in the `COPY` line of `Dockerfile.policy`. For a new compatible extra, add it
 in `Dockerfile.policy` and `policy.def` and rebuild. Only for conflicting dependencies add
 `Dockerfile.<policy>` and `<policy>.def`; the build scripts and `sbatch_policy.sh` find them
 automatically. See the README section "Adding a new policy".
+
+### Adding FastWAM (`docker/docker_train_fastwam.sh`)
+
+- **Fits the shared image; no new packages.** In the 0.7.0 wheel metadata the `fastwam` extra is
+  only `transformers-dep` and `diffusers-dep`, which `pi`, `groot` and `diffusion` already install.
+  The FastWAM modules import only torch, einops, transformers, diffusers, safetensors, PIL and
+  huggingface_hub. They use PyTorch SDPA, not flash-attn. The upstream doc also lists ftfy, but the
+  0.7.0 FastWAM code does not import it.
+- **Changes:** `fastwam` added to the LeRobot extras in `pixi.toml` (`policy` feature),
+  `Dockerfile.policy`, `Dockerfile.policy-arm64` and `policy.def`; the launcher added to the `COPY`
+  line of both Dockerfiles. `pixi install -e jazzy-policy` left `pixi.lock` unchanged.
+- **Verified:** in the existing `dp_train:latest` image (built from `Dockerfile.policy` before this
+  change), `get_policy_class("fastwam")`, `UMT5EncoderModel` and `AutoencoderKLWan` import (lerobot
+  0.7.0, torch 2.9.1, transformers 5.22.2, diffusers 0.39.0). The launchers run from the bind-mounted
+  repo, so an existing image does not need a rebuild. `docker/policy.sif` was not checked (no
+  Apptainer here); check it with
+  `apptainer exec docker/policy.sif python -c "from lerobot.policies.factory import get_policy_class; get_policy_class('fastwam')"`.
+- **Base checkpoint:** without `--policy.pretrained_path`, `FastWAMConfig.__post_init__` sets
+  `pretrained_path=lerobot/fastwam_base` when the DiT sizes are the defaults. `from_pretrained` loads
+  non-strictly and drops shape-mismatched tensors, so a `proprio_dim`/`action_dim` different from the
+  base (8 / 7) re-initializes only the proprio encoder or action head. `lerobot-train` replaces the
+  base normalizer stats with the dataset stats.
+- **Dataset dimensions:** `IanHHH698/ian_telop_helloworld_v2` has cameras `primary` and `wrist`
+  (256×256), a 20-dim `observation.state` and a 7-dim `action`, so the launcher sets `action_dim=7`,
+  `proprio_dim=20`, `image_size=[224,448]`. Cameras are resized to 224 × (448 / number of cameras),
+  and the widths must add up exactly: 3 cameras with width 448 fails validation (3 × 149 = 447).
+- **Downloads** (checked 2026-12-11, none gated): `lerobot/fastwam_base` 12.0 GB (trainable DiT,
+  bf16), `Wan-AI/Wan2.2-TI2V-5B-Diffusers` `vae/` + `text_encoder/` 14.2 GB, the `google/umt5-xxl`
+  tokenizer.
+- **Memory (estimate, not measured):** full fine-tuning holds 12 GB of trainable bf16 weights plus
+  gradients, AdamW state and the 11 GB UMT5-XXL encoder, so it does not fit the 24 GB RTX 4090 that
+  `sbatch_policy.sh` requests; pass a larger `--gres` to `sbatch`. `LOW_VRAM=true` in the launcher
+  adds `--policy.freeze_video_expert=true`, `--policy.loss='{"lambda_video": 0.0, "lambda_action": 1.0}'`
+  and `--policy.text_encoder_device=cpu`. Whether that fits 24 GB is untested.
+- **Launcher check:** the launcher was run with stub `hf` / `lerobot-train` commands. The captured
+  arguments, for both `LOW_VRAM` values, were parsed with `draccus.parse(TrainPipelineConfig)` in
+  `jazzy-policy`. `set_dataset_feature_metadata` with the dataset's `info.json` validated. No training
+  step has been run, and FastWAM deployment through `crisp-deploy-vla` has not been checked.
 
 ### Transferring the image through a registry (ORAS)
 
