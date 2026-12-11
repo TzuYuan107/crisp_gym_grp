@@ -4,12 +4,17 @@
 DATASET_REPO=IanHHH698/ian_telop_helloworld_v2
 
 # replace with your policy repo e.g. cbrian/dp_test_trained_policy
-POLICY_REPO=IanHHH698/dp_train_in_docker_testv0.7.0_v1
+POLICY_REPO=IanHHH698/dp_train_in_gb200
 set -eu
+
+# Some cluster runners drop the image's ENV PATH; make sure the venv tools (hf, lerobot-train) resolve.
+if [ -d /lerobot/.venv/bin ]; then
+    export PATH="/lerobot/.venv/bin:$PATH"
+fi
 : "${DATASET_REPO:?Set DATASET_REPO to the training dataset Hub ID}"
 : "${POLICY_REPO:?Set POLICY_REPO to the destination policy Hub ID}"
-OUTPUT_DIR=${OUTPUT_DIR:-/workspace/outputs/dp}
-JOB_NAME=${JOB_NAME:-dp}
+OUTPUT_DIR=${OUTPUT_DIR:-/data/workspace/dp_close_drawer_gb200}
+JOB_NAME=${JOB_NAME:-dp_close_drawer_gb200}
 
 # Diffusion policy is trained from scratch, so it needs far more steps than fine-tuning pi05/groot.
 STEPS=100000
@@ -40,5 +45,5 @@ exec lerobot-train \
     --policy.device=cuda:0 \
     --batch_size=64 \
     --save_checkpoint true \
-    --save_freq 5000 \
+    --save_freq 10000 \
     --log_freq=100 "$@"
