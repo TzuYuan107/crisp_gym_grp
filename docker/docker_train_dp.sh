@@ -1,23 +1,24 @@
 #!/bin/bash
-# Diffusion Policy training (trained from scratch, no pretrained base model).
-# replace with your dataset repo e.g. cbrian/dp_test_dataset
-DATASET_REPO=IanHHH698/ian_telop_helloworld_v2
-
-# replace with your policy repo e.g. cbrian/dp_test_trained_policy
-POLICY_REPO=IanHHH698/dp_train_in_gb200
 set -eu
+
+DATASET_REPO=your_hf_name/dataset_repo
+POLICY_REPO=your_hf_name/policy_repo
+
+OUTPUT_DIR=${OUTPUT_DIR:-/path/to/local_model}
+JOB_NAME=${JOB_NAME:-job_name}
+
+: "${DATASET_REPO:?Set DATASET_REPO to the training dataset Hub ID}"
+: "${POLICY_REPO:?Set POLICY_REPO to the destination policy Hub ID}"
+: "${OUTPUT_DIR:?Set OUTPUT_DIR to the local model path}"
+
+
+# Diffusion policy is trained from scratch, so it needs far more steps than fine-tuning pi05/groot.
+STEPS=100000
 
 # Some cluster runners drop the image's ENV PATH; make sure the venv tools (hf, lerobot-train) resolve.
 if [ -d /lerobot/.venv/bin ]; then
     export PATH="/lerobot/.venv/bin:$PATH"
 fi
-: "${DATASET_REPO:?Set DATASET_REPO to the training dataset Hub ID}"
-: "${POLICY_REPO:?Set POLICY_REPO to the destination policy Hub ID}"
-OUTPUT_DIR=${OUTPUT_DIR:-/data/workspace/dp_close_drawer_gb200}
-JOB_NAME=${JOB_NAME:-dp_close_drawer_gb200}
-
-# Diffusion policy is trained from scratch, so it needs far more steps than fine-tuning pi05/groot.
-STEPS=100000
 
 # Training needs Hugging Face access; log in interactively unless HF_TOKEN or a saved login exists.
 if ! hf auth whoami >/dev/null 2>&1; then

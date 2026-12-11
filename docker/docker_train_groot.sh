@@ -1,16 +1,22 @@
 #!/bin/bash
-# replace with your dataset repo e.g. cbrian/pi05_test_dataset
-DATASET_REPO=IanHHH698/ian_telop_helloworld_v2
-
-# replace with your policy repo e.g. cbrian/pi05_test_trained_policy
-POLICY_REPO=IanHHH698/gr00t_train_in_docker_testv0.7.0_v1
 set -eu
+
+DATASET_REPO=your_hf_name/dataset_repo
+POLICY_REPO=your_hf_name/policy_repo
+
+OUTPUT_DIR=${OUTPUT_DIR:-/path/to/local_model}
+JOB_NAME=${JOB_NAME:-job_name}
+
 : "${DATASET_REPO:?Set DATASET_REPO to the training dataset Hub ID}"
 : "${POLICY_REPO:?Set POLICY_REPO to the destination policy Hub ID}"
-OUTPUT_DIR=${OUTPUT_DIR:-/workspace/outputs/groot}
-JOB_NAME=${JOB_NAME:-groot}
+: "${OUTPUT_DIR:?Set OUTPUT_DIR to the local model path}"
 
-STEPS=2000
+STEPS=20000
+
+# Some cluster runners drop the image's ENV PATH; make sure the venv tools (hf, lerobot-train) resolve.
+if [ -d /lerobot/.venv/bin ]; then
+    export PATH="/lerobot/.venv/bin:$PATH"
+fi
 
 # Training needs Hugging Face access; log in interactively unless HF_TOKEN or a saved login exists.
 if ! hf auth whoami >/dev/null 2>&1; then

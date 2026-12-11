@@ -1,11 +1,23 @@
 #!/bin/bash
-
 set -eu
-DATASET_REPO=IanHHH698/ian_telop_helloworld_v2
-POLICY_REPO=IanHHH698/pi05_testv0.7.0_v1
-OUTPUT_DIR=${OUTPUT_DIR:-/workspace/apptainer_outputs/pi05}
-JOB_NAME=${JOB_NAME:-pi05}
+
+DATASET_REPO=your_hf_name/dataset_repo
+POLICY_REPO=your_hf_name/policy_repo
+
+OUTPUT_DIR=${OUTPUT_DIR:-/path/to/local_model}
+JOB_NAME=${JOB_NAME:-job_name}
+
+: "${DATASET_REPO:?Set DATASET_REPO to the training dataset Hub ID}"
+: "${POLICY_REPO:?Set POLICY_REPO to the destination policy Hub ID}"
+: "${OUTPUT_DIR:?Set OUTPUT_DIR to the local model path}"
+
+
 STEPS=20000
+
+# Some cluster runners drop the image's ENV PATH; make sure the venv tools (hf, lerobot-train) resolve.
+if [ -d /lerobot/.venv/bin ]; then
+    export PATH="/lerobot/.venv/bin:$PATH"
+fi
 
 # Training needs Hugging Face access; log in interactively unless HF_TOKEN or a saved login exists.
 if ! hf auth whoami >/dev/null 2>&1; then
