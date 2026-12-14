@@ -1,0 +1,31 @@
+# UMI relative-pose policy (FastUMI data, trained with docker/docker_train_umi_dp.sh).
+# Use with the env config umi_gopro_panda and crisp_gym/scripts/deploy_umi.sh
+# (--policy-config umi/umi_config). It lives in a subfolder so it is not added to the policy list
+# of deploy_vla.py, whose prompt default is the second file of that folder.
+# Every field below is optional; see docs/umi-lerobot.md for what each one does.
+name: "umi_lerobot_policy"
+
+# Actions executed per prediction (UMI eval_real.py -si 8).
+steps_per_inference: 8
+
+# Robot end-effector (crisp: panda_hand_tcp) -> UMI TCP. UMI's TCP is 0.1934 m from the flange,
+# panda_hand_tcp is 0.1034 m, both with the same -45 deg yaw, so the offset is 0.09 m along z.
+# Re-measure if the fingertips on the robot differ from the FastUMI gripper.
+ee_to_tcp_xyz: [0.0, 0.0, 0.09]
+ee_to_tcp_rpy_deg: [0.0, 0.0, 0.0]
+
+# Training frame rate; a different env control_frequency is warned about.
+expected_fps: 20.0
+
+# Continuous gripper prediction -> open / close (UMI eval_real.py -gb -gtao).
+gripper:
+  logic: "trend_aware"            # trend_aware (-gb -gtao) | threshold (-gb) | passthrough
+  gripper_max_width: 0.0651879534125328   # [m], width of normalized 1.0 (eval_robots_config.yaml)
+  trend_aggregation: "mean"       # --gripper_trend_aggregation
+  open_rise_threshold: 0.0011     # --gripper_open_rise_threshold
+  close_fall_threshold: 0.005     # --gripper_close_fall_threshold
+  mavg_window: 5                  # --gripper_trend_mavg_window
+  close_threshold: 0.060          # threshold logic, and the start-state midpoint
+  open_threshold: 0.065
+  close_persistence: 1
+  open_persistence: 1

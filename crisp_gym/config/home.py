@@ -58,6 +58,18 @@ home_gopro = [
     0.743,
 ]
 
+# Home pose of the UMI real-robot evaluation (universal_manipulation_interface/eval_real.sh,
+# --home_joints). FastUMI policies deployed with crisp_gym start here (docs/umi-lerobot.md).
+home_umi_eval = [
+    1.4947,
+    0.2323,
+    0.2581,
+    -2.5552,
+    -1.3159,
+    1.4375,
+    0.4515,
+]
+
 
 home_panda = [
     0.0,
@@ -79,6 +91,7 @@ class HomeConfig(Enum):
     FRONT_UP = home_front_up
     PANDA = home_panda
     GOPRO = home_gopro
+    UMI_EVAL = home_umi_eval
 
     def randomize(self, noise: float = 0.01) -> list:
         """Randomize the home configuration."""

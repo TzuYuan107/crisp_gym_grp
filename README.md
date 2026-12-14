@@ -140,6 +140,8 @@ login inside a container is lost when the container is removed. Run one launcher
 ./docker/docker_train_groot.sh
 # train script for diffusion policy
 ./docker/docker_train_dp.sh
+# train script for diffusion policy on UMI handheld data (see "UMI handheld data (FastUMI)")
+./docker/docker_train_umi_dp.sh
 # train script for FastWAM (needs a large GPU, see "Example: adding FastWAM")
 ./docker/docker_train_fastwam.sh
 ```
@@ -227,6 +229,7 @@ mkdir -p .logs # for checking train log
 sbatch sbatch_policy.sh                                       # pi05, default
 POLICY=groot sbatch --job-name=groot_training sbatch_policy.sh  # GR00T N1.7
 POLICY=dp sbatch --job-name=dp_training sbatch_policy.sh        # Diffusion Policy
+POLICY=umi_dp sbatch --job-name=umi_dp_training sbatch_policy.sh  # Diffusion Policy, UMI data
 # FastWAM: sbatch_policy.sh requests one 24 GB RTX 4090, too small for full fine-tuning.
 # Request a larger GPU on the command line (the type name depends on your cluster):
 POLICY=fastwam sbatch --job-name=fastwam_training --gres=gpu:<gpu_type>:1 sbatch_policy.sh
@@ -456,6 +459,31 @@ log detects this: its preprocessor has no `NormalizerProcessorStep`, so it shows
 ```xml
 crisp-python = { git = "[https://github.com/brianchang1025/crisp_py_panda](https://github.com/brianchang1025/crisp_py_panda)"}
 ```
+
+## UMI handheld data (FastUMI)
+
+Policies trained on FastUMI handheld data (GoPro + T265) use UMI's relative-pose
+representation: poses relative to the current pose, plus the rotation relative to the episode
+start. The dataset on the Hub keeps absolute poses (FastUMI's `convert_zarr_to_lerobot.sh`).
+The transform runs on the fly during training and at deploy. Design, decisions and tests:
+[docs/umi-lerobot.md](docs/umi-lerobot.md).
+
+```bash
+# train: lerobot-train with the UMI dataset wrapper (edit DATASET_REPO / POLICY_REPO / OUTPUT_DIR)
+POLICY=umi_dp sbatch sbatch_policy.sh
+# deploy: deploy_vla.py with the umi_lerobot_policy and the umi_gopro_panda env (20 Hz)
+pixi shell -e jazzy-policy
+./crisp_gym/scripts/deploy_umi.sh
+# optional: convert teleop-umi recordings (record_gopro.sh) to the same schema for co-training
+pixi run -e jazzy-lerobot bash crisp_gym/scripts/convert_teleop_umi.sh
+```
+
+- The policy's gripper value is 0 = open, 1 = closed, as in teleop. At deploy, UMI's trend-aware
+  gripper logic (`eval_real.py -gb -gtao`) turns the continuous prediction into open/close
+  commands. Thresholds are in `crisp_gym/config/policy/umi/umi_config.yaml`.
+- Actions are absolute end-effector poses, so the env needs `use_relative_actions: false` and
+  `orientation_representation: angle_axis` (`umi_gopro_panda.yaml`). The policy checks this at
+  start-up.
 
 ## Acknowledgements
 

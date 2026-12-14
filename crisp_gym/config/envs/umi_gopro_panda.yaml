@@ -1,0 +1,49 @@
+# Panda follower for deploying FastUMI (handheld UMI) policies: GoPro on the gripper, absolute
+# end-effector targets. Used with the umi_lerobot_policy (crisp_gym/config/policy/umi_config.yaml)
+# and crisp_gym/scripts/deploy_umi.sh. See docs/umi-lerobot.md.
+#
+# Differences from gopro_panda_follower.yaml (teleop-umi recording):
+# - 20 Hz, the FastUMI dataset rate.
+# - orientation_representation angle_axis + use_relative_actions false: the policy sends absolute
+#   poses [x, y, z, rx, ry, rz, gripper] in the robot base frame.
+# - The camera is named "front" and resized/cropped to 224x224 like the FastUMI images
+#   (center square crop of the 1920x1080 frame, INTER_AREA resize).
+# - Home pose from the UMI eval (eval_real.sh --home_joints, HomeConfig.UMI_EVAL).
+control_frequency: 20.0
+# Continuous mode records the measured width [m] as observation.state.gripper; the gripper is
+# still driven open/closed (action >= 0.5 closes).
+gripper_mode: "absolute_continuous"
+orientation_representation: "angle_axis"
+use_relative_actions: false
+max_episode_steps: 1000
+
+observations_to_include_to_state:
+  - observation.state.cartesian
+  - observation.state.gripper
+
+cartesian_control_param_config:
+  from_yaml: control/default_cartesian_impedance.yaml
+joint_control_param_config: null
+
+robot_config:
+  robot_type: "panda"
+  time_to_home: 10.0
+  publish_frequency: 50.0
+  home_config:
+    - 1.4947
+    - 0.2323
+    - 0.2581
+    - -2.5552
+    - -1.3159
+    - 1.4375
+    - 0.4515
+
+gripper_config:
+  from_yaml: grippers/panda_gripper.yaml
+
+camera_configs:
+  - camera_name: "front"
+    camera_frame: "gopro_link"
+    resolution: [224, 224]
+    camera_color_image_topic: "/gopro/image_raw"
+    camera_color_info_topic: "/gopro/camera_info"
