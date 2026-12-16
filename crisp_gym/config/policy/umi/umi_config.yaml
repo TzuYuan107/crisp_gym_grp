@@ -17,6 +17,12 @@ ee_to_tcp_rpy_deg: [0.0, 0.0, 0.0]
 # Training frame rate; a different env control_frequency is warned about.
 expected_fps: 20.0
 
+# Black out the gripper region of every live image, as UMI eval_real.py does without -ngm.
+# Must match the training data: true for datasets masked like UMI's (mask_and_reencode_fastumi_zarr.py,
+# or the teleop-umi converter's default), false for unmasked ones (like -ngm).
+# deploy_umi.sh sets it with GRIPPER_MASK.
+gripper_mask: true
+
 # Continuous gripper prediction -> open / close (UMI eval_real.py -gb -gtao).
 gripper:
   logic: "trend_aware"            # trend_aware (-gb -gtao) | threshold (-gb) | passthrough

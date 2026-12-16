@@ -16,6 +16,9 @@ function at the recording rate, it observes the robot, steps the env and returns
   (``crisp_gym/config/envs/umi_gopro_panda.yaml``).
 - The gripper prediction goes through UMI's state machine (``-gb -gtao``) and becomes the crisp
   command 1.0 = close / 0.0 = open.
+- Live images get UMI's gripper mask unless ``gripper_mask`` is false (like ``-ngm``). It is a
+  parameter of this wrapper, set in the policy YAML or with ``--policy.gripper_mask=false``; that
+  one ``--policy.`` key is taken out before the others go to the checkpoint's config.
 
 Design decisions are logged in docs/umi-lerobot.md.
 """
@@ -34,6 +37,7 @@ from typing_extensions import override
 from crisp_gym.policy.policy import Action, Observation, Policy, register_policy
 from crisp_gym.umi.deploy import UmiDeployAdapter, UmiDeployConfig
 from crisp_gym.umi.gripper import GripperCommand, GripperLogicConfig
+from crisp_gym.umi.inference import parse_override
 
 if TYPE_CHECKING:
     from multiprocessing.connection import Connection
@@ -113,6 +117,25 @@ def ee_pose_matrix(pose: Any) -> np.ndarray:
     return mat
 
 
+def split_wrapper_overrides(overrides: dict | None, gripper_mask: bool) -> tuple[dict, bool]:
+    """Take ``gripper_mask`` out of the ``--policy.`` overrides (the rest is checkpoint config).
+
+    Args:
+        overrides: ``--policy.key=value`` pairs of the deploy script (values may be strings).
+        gripper_mask: The value from the policy YAML.
+
+    Returns:
+        The overrides for the checkpoint's policy config, and the gripper mask setting to use.
+    """
+    remaining = dict(overrides or {})
+    if "gripper_mask" in remaining:
+        value = parse_override(remaining.pop("gripper_mask"))
+        if not isinstance(value, bool):
+            raise ValueError(f"--policy.gripper_mask must be true or false, got {value!r}")
+        gripper_mask = value
+    return remaining, bool(gripper_mask)
+
+
 @register_policy("umi_lerobot_policy")
 class UmiLerobotPolicy(Policy):
     """Runs a LeRobot policy trained by ``crisp_gym.umi.train`` on a crisp_gym env."""
@@ -126,6 +149,7 @@ class UmiLerobotPolicy(Policy):
         ee_to_tcp_xyz: list[float] | None = None,
         ee_to_tcp_rpy_deg: list[float] | None = None,
         gripper: dict | None = None,
+        gripper_mask: bool = True,
         expected_fps: float | None = 20.0,
         device: str | None = None,
         warmup_runs: int = 3,
@@ -136,16 +160,20 @@ class UmiLerobotPolicy(Policy):
             pretrained_path: ``pretrained_model`` directory of a ``crisp_gym.umi.train`` run.
             env: Cartesian crisp_gym env with absolute angle-axis actions.
             overrides: Policy config overrides (``--policy.key=value`` of the deploy script),
-                e.g. ``num_inference_steps``.
+                e.g. ``num_inference_steps``. ``gripper_mask`` is taken out and overrides the
+                argument below.
             steps_per_inference: Actions executed per prediction (UMI ``-si``).
             ee_to_tcp_xyz: End-effector -> UMI TCP translation [m]; default (0, 0, 0.09).
             ee_to_tcp_rpy_deg: End-effector -> UMI TCP rotation (xyz Euler, degrees).
             gripper: Fields of :class:`crisp_gym.umi.gripper.GripperLogicConfig`.
+            gripper_mask: Black out the gripper region of live images, as UMI's ``eval_real.py``
+                without ``-ngm``. Must match the training data.
             expected_fps: Training frame rate; a different env ``control_frequency`` is warned
                 about. None disables the check.
             device: Inference device (default: CUDA if available).
             warmup_runs: Dummy predictions after loading, so the first real one is not slow.
         """
+        overrides, gripper_mask = split_wrapper_overrides(overrides, gripper_mask)
         self.env = env
         context = mp.get_context("spawn")
         self.parent_conn, child_conn = context.Pipe()
@@ -178,6 +206,7 @@ class UmiLerobotPolicy(Policy):
             n_obs_steps=info["n_obs_steps"],
             steps_per_inference=steps_per_inference,
             gripper=GripperLogicConfig(**(gripper or {})),
+            gripper_mask=gripper_mask,
         )
         if ee_to_tcp_xyz is not None:
             deploy_config.ee_to_tcp_xyz = tuple(ee_to_tcp_xyz)

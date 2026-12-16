@@ -1,6 +1,6 @@
 #!/bin/bash
 # Train a diffusion policy on UMI's relative-pose representation (FastUMI handheld data, or
-# teleop-umi data converted with crisp_gym/umi/convert_crisp_dataset.sh).
+# teleop-umi data converted with crisp_gym/scripts/convert_teleop_umi.sh).
 # Same as docker_train_dp.sh, but runs `python -m crisp_gym.umi.train`, which wraps the dataset
 # of lerobot-train in crisp_gym.umi.dataset.UmiRelativeDataset (docs/umi-lerobot.md, D1).
 #
@@ -11,10 +11,13 @@
 # is imported from the source tree and needs only numpy, torch and LeRobot (no ROS).
 set -eu
 
-DATASET_REPO=${DATASET_REPO:-IanHHH698/pick_teapot_v1_combined_umi_to_lerobot}
-POLICY_REPO=${POLICY_REPO:-your_hf_name/policy_repo}
+# The deploy masks the gripper in live images by default (deploy_umi.sh GRIPPER_MASK=true), so
+# train on a masked dataset: FastUMI zarr masked with UMI's mask_and_reencode_fastumi_zarr.py,
+# then converted; teleop-umi data is masked by its converter. See docs/umi-lerobot.md (D15).
+DATASET_REPO=${DATASET_REPO:-IanHHH698/pick_teapot_v1_combined_mask_umi_to_lerobot}
+POLICY_REPO=${POLICY_REPO:-IanHHH698/dp_train_umi_data_docker}
 
-OUTPUT_DIR=${OUTPUT_DIR:-/path/to/local_model}
+OUTPUT_DIR=${OUTPUT_DIR:-/workspace/outputs/logs/dp_umi}
 JOB_NAME=${JOB_NAME:-umi_dp}
 
 : "${DATASET_REPO:?Set DATASET_REPO to the training dataset Hub ID}"

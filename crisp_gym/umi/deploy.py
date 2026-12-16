@@ -9,7 +9,8 @@ Per control step (``UmiDeployAdapter.act``):
 
 1. Observe: the end-effector pose ``T_ee`` (crisp: ``panda_hand_tcp``) is moved to the UMI TCP,
    ``T_tcp = T_ee @ X`` with ``X = ee_to_tcp`` (default: 0.09 m along z, see docs/umi-lerobot.md).
-   The first observation after :meth:`UmiDeployAdapter.reset` is the episode start pose, the
+   With ``gripper_mask`` (default) the gripper region of each image is blacked out, as UMI's
+   ``eval_real.py`` does without ``-ngm`` (:mod:`crisp_gym.umi.image_mask`). The first observation after :meth:`UmiDeployAdapter.reset` is the episode start pose, the
    reference of ``rot6d_wrt_start``. The history is padded with the first frame, as LeRobot does at
    the start of an episode during training.
 2. When the queue of actions is empty, predict: build ``observation.state`` with the same
@@ -34,6 +35,7 @@ import numpy as np
 
 from crisp_gym.umi import pose_repr
 from crisp_gym.umi.gripper import GripperCommander, GripperLogicConfig
+from crisp_gym.umi.image_mask import apply_gripper_mask
 from crisp_gym.umi.relative_features import (
     ACTION_DIM,
     action_to_absolute,
@@ -68,6 +70,10 @@ class UmiDeployConfig:
 
     gripper: GripperLogicConfig = field(default_factory=GripperLogicConfig)
     """How predicted gripper values become open / close commands."""
+
+    gripper_mask: bool = True
+    """Black out the gripper region of every live image (UMI ``eval_real.py`` without ``-ngm``).
+    Must match the training data: True for datasets masked like UMI's, False for unmasked ones."""
 
     def __post_init__(self) -> None:
         """Validate the sizes."""
@@ -144,15 +150,21 @@ class UmiDeployAdapter:
         Args:
             ee_pose: End-effector pose in the robot base frame, 4x4 matrix.
             gripper_width: Measured gripper width [m].
-            images: Policy image key -> uint8 image (H, W, 3), RGB.
+            images: Policy image key -> uint8 image (H, W, 3), RGB, at the policy's input size.
+                With ``gripper_mask`` the adapter keeps a masked copy; the arrays passed in are
+                not changed.
         """
         ee_pose = np.asarray(ee_pose, dtype=np.float64)
         if ee_pose.shape != (4, 4):
             raise ValueError(f"ee_pose must be a 4x4 matrix, got shape {ee_pose.shape}")
+        if self.config.gripper_mask:
+            stored = {key: apply_gripper_mask(np.asarray(img)) for key, img in images.items()}
+        else:
+            stored = {key: np.asarray(img) for key, img in images.items()}
         obs = _Observation(
             tcp_pose=ee_pose @ self._ee_to_tcp,
             width_fraction=self.width_fraction(gripper_width),
-            images={key: np.asarray(img) for key, img in images.items()},
+            images=stored,
         )
         if self._start_tcp is None:
             self._start_tcp = obs.tcp_pose.copy()

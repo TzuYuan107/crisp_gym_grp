@@ -21,6 +21,7 @@ try:
     from crisp_gym.umi import convert_crisp_dataset as conv
     from crisp_gym.umi.dataset import UmiRelativeDataset
     from crisp_gym.umi.gripper import UMI_GRIPPER_MAX_WIDTH
+    from crisp_gym.umi.image_mask import apply_gripper_mask
 
     _MISSING = None
 except ModuleNotFoundError as e:
@@ -99,9 +100,11 @@ class TestConvertCrispDataset(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         root = Path(cls.tmp.name)
         cls.truth = make_crisp_recording(root / "src")
-        source = LeRobotDataset("local/crisp_teleop_umi", root=root / "src", return_uint8=True)
+        cls.source = LeRobotDataset("local/crisp_teleop_umi", root=root / "src", return_uint8=True)
         cls.config = conv.ConvertConfig(image_size=32, use_videos=False)
-        cls.converted = conv.convert(source, "local/teleop_umi_schema", root / "dst", cls.config)
+        cls.converted = conv.convert(
+            cls.source, "local/teleop_umi_schema", root / "dst", cls.config
+        )
         cls.dst_root = root / "dst"
 
     @classmethod
@@ -126,6 +129,7 @@ class TestConvertCrispDataset(unittest.TestCase):
         self.assertEqual(self.converted[0]["task"], "pick up the teapot")
         notes = json.loads((self.dst_root / "meta" / "umi_conversion.json").read_text())
         self.assertEqual(notes["orientation_representation"], "euler")
+        self.assertIs(notes["config"]["gripper_mask"], True)
 
     def test_tcp_pose(self):
         """State pose = end-effector pose (scipy Euler xyz) moved 0.09 m along its own z axis."""
@@ -152,11 +156,20 @@ class TestConvertCrispDataset(unittest.TestCase):
             last = t + 1 == len(state) or episode[t + 1] != episode[t]
             np.testing.assert_array_equal(action[t], state[t] if last else state[t + 1])
 
-    def test_image_center_crop(self):
-        """The square center crop keeps only the bright center of the wide frame."""
+    def test_image_center_crop_and_mask(self):
+        """Center crop keeps the bright center; then UMI's gripper mask, as for FastUMI data."""
         item = self.converted[3]
         image = conv.to_hwc_uint8(item["observation.images.front"])
         self.assertEqual(image.shape, (32, 32, 3))
+        center = np.full((32, 32, 3), (3 * 7) % 200 + 50, dtype=np.uint8)
+        np.testing.assert_array_equal(image, apply_gripper_mask(center))
+
+    def test_gripper_mask_off(self):
+        """gripper_mask=False keeps the cropped frame as it is."""
+        config = conv.ConvertConfig(image_size=32, use_videos=False, gripper_mask=False)
+        root = Path(self.tmp.name) / "dst_unmasked"
+        converted = conv.convert(self.source, "local/teleop_umi_unmasked", root, config)
+        image = conv.to_hwc_uint8(converted[3]["observation.images.front"])
         np.testing.assert_array_equal(image, (3 * 7) % 200 + 50)
 
     def test_trains_with_umi_wrapper(self):

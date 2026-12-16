@@ -11,7 +11,9 @@ the same way and the two can be merged for co-training (docs/umi-lerobot.md, D8)
 - ``action`` (7): ``observation.state`` of the next frame (the last frame repeats itself), as
   FastUMI's converter does. The recorded crisp action (relative deltas, binary gripper) is dropped.
 - ``observation.images.front``: the chosen camera, center-cropped to a square and resized
-  (INTER_AREA) to ``image_size``, like FastUMI's 1920x1080 -> 224x224 transform.
+  (INTER_AREA) to ``image_size``, like FastUMI's 1920x1080 -> 224x224 transform. Then, unless
+  ``--no-gripper-mask``, the gripper region is blacked out with UMI's mask, as
+  ``mask_and_reencode_fastumi_zarr.py`` does to FastUMI data (:mod:`crisp_gym.umi.image_mask`).
 
 The gripper must be recorded with ``gripper_mode: absolute_continuous`` (``observation.state.gripper``
 is then the measured width in metres). Usage::
@@ -34,6 +36,7 @@ import numpy as np
 from crisp_gym.umi import pose_repr
 from crisp_gym.umi.deploy import DEFAULT_EE_TO_TCP_RPY_DEG, DEFAULT_EE_TO_TCP_XYZ
 from crisp_gym.umi.gripper import UMI_GRIPPER_MAX_WIDTH
+from crisp_gym.umi.image_mask import apply_gripper_mask
 from crisp_gym.umi.relative_features import SOURCE_STATE_NAMES
 
 if TYPE_CHECKING:
@@ -70,6 +73,9 @@ class ConvertConfig:
 
     use_videos: bool = True
     """Store images as video (as FastUMI's converter does); False stores PNG frames."""
+
+    gripper_mask: bool = True
+    """Black out the gripper region after resizing, like ``mask_and_reencode_fastumi_zarr.py``."""
 
     extra: dict[str, Any] = field(default_factory=dict)
     """Free-form notes written to ``meta/umi_conversion.json``."""
@@ -173,6 +179,16 @@ def to_hwc_uint8(image: Any) -> np.ndarray:
     return array
 
 
+def output_image(image: Any, size: int, gripper_mask: bool) -> np.ndarray:
+    """Source frame -> training frame: square crop, resize, then UMI's gripper mask (optional).
+
+    The mask is drawn on the resized image, as ``mask_and_reencode_fastumi_zarr.py`` does on the
+    224x224 FastUMI frames and ``eval_real.py`` on the resized live frames.
+    """
+    resized = square_resize(to_hwc_uint8(image), size)
+    return apply_gripper_mask(resized, inplace=True) if gripper_mask else resized
+
+
 def _vector_column(table: Any, key: str) -> np.ndarray:
     """A numeric column of a pyarrow table as (N, D); shape-(1,) features may be scalars."""
     values = table.column(key).to_numpy(zero_copy_only=False)
@@ -260,7 +276,7 @@ def convert(
             {
                 "observation.state": state[i],
                 "action": action[i],
-                OUTPUT_IMAGE_KEY: square_resize(to_hwc_uint8(item[image_key]), size),
+                OUTPUT_IMAGE_KEY: output_image(item[image_key], size, config.gripper_mask),
                 "task": item["task"],
             }
         )
@@ -299,6 +315,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--orientation", choices=ORIENTATIONS, default=None)
     parser.add_argument("--no-videos", action="store_true", help="Store PNG frames instead")
+    parser.add_argument(
+        "--no-gripper-mask",
+        action="store_true",
+        help="Keep the gripper visible (default: mask it like UMI's training data)",
+    )
     parser.add_argument("--push-to-hub", action="store_true")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -314,6 +335,7 @@ def main(argv: list[str] | None = None) -> None:
         ee_to_tcp_rpy_deg=tuple(args.ee_to_tcp_rpy_deg),
         orientation=args.orientation,
         use_videos=not args.no_videos,
+        gripper_mask=not args.no_gripper_mask,
     )
     target = convert(
         source,

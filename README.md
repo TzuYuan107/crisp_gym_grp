@@ -484,6 +484,10 @@ pixi run -e jazzy-lerobot bash crisp_gym/scripts/convert_teleop_umi.sh
 - Actions are absolute end-effector poses, so the env needs `use_relative_actions: false` and
   `orientation_representation: angle_axis` (`umi_gopro_panda.yaml`). The policy checks this at
   start-up.
+- Gripper mask, as in UMI: train on masked images (FastUMI: mask the zarr with UMI's
+  `scripts/mask_and_reencode_fastumi_zarr.py`, then convert it; teleop-umi: the converter masks by
+  default). The deploy masks live images the same way; set `GRIPPER_MASK=false` in
+  `deploy_umi.sh` only for policies trained on unmasked images.
 
 ## Acknowledgements
 

@@ -17,6 +17,7 @@ import yaml
 from crisp_gym.umi import pose_repr
 from crisp_gym.umi.deploy import UmiDeployAdapter, UmiDeployConfig
 from crisp_gym.umi.gripper import CLOSE_COMMAND, OPEN_COMMAND, UMI_GRIPPER_MAX_WIDTH
+from crisp_gym.umi.image_mask import apply_gripper_mask
 from crisp_gym.umi.relative_features import build_action, sample_to_relative
 from tests.umi_test_utils import REPO_ROOT, random_trajectory
 
@@ -179,6 +180,26 @@ class TestDeployAdapter(unittest.TestCase):
         self.assertEqual(adapter.width_fraction(-0.001), 0.0)
         self.assertAlmostEqual(adapter.width_fraction(UMI_GRIPPER_MAX_WIDTH / 2), 0.5)
 
+    def test_gripper_mask_on_by_default(self):
+        """Live images reach the policy with UMI's gripper mask; the caller's array is unchanged."""
+        rng = np.random.default_rng(5)
+        image = rng.integers(0, 256, size=(224, 224, 3), dtype=np.uint8)
+        original = image.copy()
+        adapter = UmiDeployAdapter()
+        self.assertTrue(adapter.config.gripper_mask)
+        adapter.observe(self.ee[0], 0.05, {IMAGE_KEY: image})
+        images = adapter.policy_inputs()[IMAGE_KEY]
+        np.testing.assert_array_equal(images[-1], apply_gripper_mask(original))
+        np.testing.assert_array_equal(image, original)
+
+    def test_gripper_mask_off(self):
+        """gripper_mask=False (like eval_real.py -ngm) passes images through unchanged."""
+        rng = np.random.default_rng(6)
+        image = rng.integers(0, 256, size=(224, 224, 3), dtype=np.uint8)
+        adapter = UmiDeployAdapter(UmiDeployConfig(gripper_mask=False))
+        adapter.observe(self.ee[0], 0.05, {IMAGE_KEY: image})
+        np.testing.assert_array_equal(adapter.policy_inputs()[IMAGE_KEY][-1], image)
+
     def test_short_chunk_and_errors(self):
         """Fewer actions than steps_per_inference execute what is there; bad input raises."""
         adapter = UmiDeployAdapter(UmiDeployConfig(steps_per_inference=8))
@@ -197,7 +218,11 @@ class TestDeployAdapter(unittest.TestCase):
 try:
     from crisp_gym.config.home import HomeConfig
     from crisp_gym.config.path import find_config
-    from crisp_gym.policy.umi_lerobot_policy import UmiLerobotPolicy, check_env_for_umi
+    from crisp_gym.policy.umi_lerobot_policy import (
+        UmiLerobotPolicy,
+        check_env_for_umi,
+        split_wrapper_overrides,
+    )
     from crisp_gym.umi.gripper import GripperLogicConfig
 
     _WRAPPER_ERROR = None
@@ -267,6 +292,25 @@ class TestPolicyWrapperConfig(unittest.TestCase):
         gripper = GripperLogicConfig(**config["gripper"])
         self.assertEqual(gripper, GripperLogicConfig())  # the YAML documents the defaults
         self.assertEqual(config["ee_to_tcp_xyz"], [0.0, 0.0, 0.09])
+        self.assertIs(config["gripper_mask"], True)
+
+    def test_gripper_mask_override(self):
+        """--policy.gripper_mask is the wrapper's switch, not a checkpoint config field."""
+        overrides = {"gripper_mask": "false", "num_inference_steps": "8"}
+        self.assertEqual(
+            split_wrapper_overrides(overrides, True), ({"num_inference_steps": "8"}, False)
+        )
+        self.assertEqual(overrides["gripper_mask"], "false")  # the caller's dict is not changed
+        self.assertEqual(split_wrapper_overrides(None, True), ({}, True))
+        self.assertEqual(split_wrapper_overrides({"gripper_mask": "true"}, False), ({}, True))
+        with self.assertRaises(ValueError):
+            split_wrapper_overrides({"gripper_mask": "sometimes"}, True)
+
+    def test_deploy_script_sets_gripper_mask(self):
+        """deploy_umi.sh turns the live mask on by default and passes it to the wrapper."""
+        script = (REPO_ROOT / "crisp_gym" / "scripts" / "deploy_umi.sh").read_text()
+        self.assertIn("\nGRIPPER_MASK=true", script)
+        self.assertIn('"--policy.gripper_mask=$GRIPPER_MASK"', script)
 
     def test_policy_yaml_not_in_prompt_list(self):
         """The UMI config does not change deploy_vla.py's policy prompt (top-level files only)."""

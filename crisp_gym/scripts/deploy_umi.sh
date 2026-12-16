@@ -24,6 +24,8 @@ LOG_LEVEL="INFO"                      # DEBUG | INFO | WARNING | ERROR | CRITICA
 NUM_INFERENCE_STEPS=""                # DDIM steps (empty = the checkpoint's, 16 for umi_dp)
 
 # Flags: true / false
+GRIPPER_MASK=true                     # mask the gripper in live images (UMI eval without -ngm);
+                                      # false only for policies trained on unmasked data
 PUSH_TO_HUB=true
 RESUME=false
 EVALUATE=false
@@ -47,6 +49,7 @@ ARGS=(
 [[ -n "$ENV_CONFIG"    ]] && ARGS+=(--env-config "$ENV_CONFIG")
 [[ -n "$ENV_NAMESPACE" ]] && ARGS+=(--env-namespace "$ENV_NAMESPACE")
 [[ -n "$NUM_INFERENCE_STEPS" ]] && ARGS+=("--policy.num_inference_steps=$NUM_INFERENCE_STEPS")
+ARGS+=("--policy.gripper_mask=$GRIPPER_MASK")
 
 [[ "$PUSH_TO_HUB" == true ]] && ARGS+=(--push-to-hub) || ARGS+=(--no-push-to-hub)
 [[ "$RESUME"      == true ]] && ARGS+=(--resume)

@@ -12,6 +12,7 @@ DST_ROOT=""                                         # output directory (empty = 
 CAMERA="gopro"                                      # source camera name
 IMAGE_SIZE=224
 EE_TO_TCP_XYZ="0 0 0.09"                            # panda_hand_tcp -> UMI TCP [m]
+GRIPPER_MASK=true                                   # black out the gripper like UMI's training data
 PUSH_TO_HUB=false
 # ===================================================================
 
@@ -24,6 +25,7 @@ ARGS=(
 )
 [[ -n "$SRC_ROOT" ]] && ARGS+=(--src-root "$SRC_ROOT")
 [[ -n "$DST_ROOT" ]] && ARGS+=(--dst-root "$DST_ROOT")
+[[ "$GRIPPER_MASK" == true ]] || ARGS+=(--no-gripper-mask)
 [[ "$PUSH_TO_HUB" == true ]] && ARGS+=(--push-to-hub)
 
 echo "Running: python -m crisp_gym.umi.convert_crisp_dataset ${ARGS[*]}"
