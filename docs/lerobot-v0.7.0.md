@@ -132,6 +132,19 @@ automatically. See the README section "Adding a new policy".
   arguments, for both `LOW_VRAM` values, were parsed with `draccus.parse(TrainPipelineConfig)` in
   `jazzy-policy`. `set_dataset_feature_metadata` with the dataset's `info.json` validated. No training
   step has been run, and FastWAM deployment through `crisp-deploy-vla` has not been checked.
+- **Deployment on a 24 GB GPU (2026-12-16):** loading `models/fastwam_close_drawer_gb200` (trained
+  with `LOW_VRAM=true`, so `text_encoder_device=cpu`; 12.0 GB bf16 `model.safetensors`) ran out of
+  memory on an RTX 3090 Ti. `PreTrainedPolicy.from_pretrained` builds the model on `config.device`
+  and then reads `model.safetensors` onto the same device (`safetensors.torch.load_model(...,
+  device="cuda:0")`), so loading holds the weights twice: OOM at 21.8 GB allocated. LeRobot's LaWAM
+  loader already stages on the CPU for this reason, but FastWAM does not. `vla_lerobot_policy` now
+  loads policy types in `CPU_STAGED_LOAD_POLICY_TYPES` (`fastwam`) through `with_cpu_staged_load`,
+  which passes `"cpu"` to `_load_as_safetensor`. The parameters stay on the GPU and are filled from
+  CPU tensors. Measured: 12.55 GB peak after loading, 12.79 GB peak during inference, 0.30 s per
+  32-step chunk with the episode's prompt cached (~0.7 s when the prompt is encoded on the CPU).
+  Building the model on the CPU instead (`--policy.device=cpu`) is no alternative (from the code,
+  not run): `FastWAM.device` is fixed at construction and inference creates its tensors there.
+  Only the policy load and inference were run (with random images); not yet checked on the robot.
 
 ### Transferring the image through a registry (ORAS)
 

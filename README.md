@@ -350,6 +350,13 @@ in `crisp_gym/scripts/deploy_vla.sh`).
 - Use the `vla_config` or `vlsa_config` policy config (`POLICY_CONFIG` in `deploy_vla.sh`).
 `default_config` does not apply the checkpoint's normalizer with LeRobot 0.7.0.
 
+- **FastWAM** runs on a 24 GB GPU (measured on an RTX 3090 Ti: 12.6 GB to load, 12.8 GB peak
+during inference) with `vla_config` and `POLICY_DTYPE="bfloat16"`. In `float32` the weights alone
+are 24 GB. `vla_config` reads the checkpoint into CPU memory before copying it to the GPU; loaded
+straight onto the GPU, the 12 GB of weights are held twice and loading runs out of memory. Train
+with `LOW_VRAM=true` (or pass `--policy.text_encoder_device=cpu` at deployment) so the 11 GB
+UMT5-XXL text encoder stays on the CPU.
+
 - **Use the same env config as for recording.** The env config (`--env-config`, or `ENV_CONFIG` in
 `deploy_vla.sh`; e.g. `crisp_gym/config/envs/general_panda_follower.yaml`) decides how each
 observation is computed. A policy only works if it gets inputs computed the same way as its

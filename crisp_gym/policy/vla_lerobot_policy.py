@@ -48,6 +48,39 @@ _STATE_LABELS = (
     + [f"target[{i}]" for i in range(6)]
 )
 
+# Policy types whose checkpoint is read into CPU memory before it is copied to the GPU.
+# LeRobot's `from_pretrained` builds the model on the GPU and then reads `model.safetensors` onto
+# the GPU as well, so loading briefly holds the weights twice. FastWAM (12 GB in bf16) then runs
+# out of memory on a 24 GB GPU; staged on the CPU, loading peaks at one copy (12.6 GB).
+# LeRobot's own LaWAM loader stages on the CPU for the same reason.
+CPU_STAGED_LOAD_POLICY_TYPES = frozenset({"fastwam"})
+
+
+def with_cpu_staged_load(policy_cls: type) -> type:
+    """Return a subclass of ``policy_cls`` that reads checkpoint weights into CPU memory first.
+
+    The weights are then copied into the parameters, which stay on the device the model was
+    built on, so the GPU holds one copy of the weights instead of two while loading.
+
+    Args:
+        policy_cls (type): A LeRobot policy class (a ``PreTrainedPolicy`` subclass).
+
+    Returns:
+        type: The subclass, named ``CpuStaged<policy_cls name>``.
+    """
+
+    class CpuStagedPolicy(policy_cls):
+        """``policy_cls`` with the checkpoint read into CPU memory before the GPU copy."""
+
+        @classmethod
+        def _load_as_safetensor(
+            cls, model: Any, model_file: str, map_location: str, strict: bool
+        ) -> Any:
+            return super()._load_as_safetensor(model, model_file, "cpu", strict)
+
+    CpuStagedPolicy.__name__ = CpuStagedPolicy.__qualname__ = f"CpuStaged{policy_cls.__name__}"
+    return CpuStagedPolicy
+
 
 def _log_normalization_debug(
     log: logging.Logger,
@@ -264,6 +297,12 @@ def inference_worker(
     
         logger.info("[Pi05 Inference] Loading policy...")
         policy_cls = get_policy_class(train_config.policy.type)
+        if train_config.policy.type in CPU_STAGED_LOAD_POLICY_TYPES:
+            logger.info(
+                "[Pi05 Inference] Reading the checkpoint into CPU memory before the GPU copy "
+                "(avoids holding the weights twice on the GPU)."
+            )
+            policy_cls = with_cpu_staged_load(policy_cls)
         logger.info("Step 1: Loading Base Model to RAM...")
 
         # Overrides must be set on the config *before* the model is built (e.g. `dtype`).
