@@ -18,6 +18,7 @@ from crisp_gym.policy.policy import list_policy_configs
 from crisp_gym.record.evaluate import Evaluator
 from crisp_gym.record.recording_manager import make_recording_manager
 from crisp_gym.util import prompt
+from crisp_gym.util.gripper_command import open_gripper
 from crisp_gym.util.lerobot_features import get_features
 from crisp_gym.util.setup_logger import setup_logging
 
@@ -340,7 +341,10 @@ def main():
             env.robot.home(
                 blocking=True, home_config=home_config.randomize(noise=args.home_config_noise)
             )
-            env.gripper.open()
+            # Not the one-shot Gripper.open(): it publishes "open" once, and crisp_py keeps
+            # re-publishing the episode's last close command, which closes the gripper again
+            # (docs/umi-lerobot.md, F7).
+            open_gripper(env.gripper)
 
             logger.info("Waiting for user to decide on success/failure if evaluating...")
             if recording_manager.state != "exit":

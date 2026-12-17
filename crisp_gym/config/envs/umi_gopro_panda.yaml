@@ -8,7 +8,9 @@
 #   poses [x, y, z, rx, ry, rz, gripper] in the robot base frame.
 # - The camera is named "front" and resized/cropped to 224x224 like the FastUMI images
 #   (center square crop of the 1920x1080 frame, INTER_AREA resize).
-# - Home pose from the UMI eval (eval_real.sh --home_joints, HomeConfig.UMI_EVAL).
+# - Home pose from the UMI eval of 2026-12-16 (eval_real.sh --home_joints,
+#   HomeConfig.UMI_EVAL_20261216). deploy_vla.py homes to the HomeConfig that deploy_umi.sh
+#   names (HOME_CONFIG); this copy is used only by code that homes without one. Keep both equal.
 control_frequency: 20.0
 # Continuous mode records the measured width [m] as observation.state.gripper; the gripper is
 # still driven open/closed (action >= 0.5 closes).
@@ -30,13 +32,13 @@ robot_config:
   time_to_home: 10.0
   publish_frequency: 50.0
   home_config:
-    - 1.4947
-    - 0.2323
-    - 0.2581
-    - -2.5552
-    - -1.3159
-    - 1.4375
-    - 0.4515
+    - 1.6669
+    - 0.5065
+    - 0.2236
+    - -2.3537
+    - -1.3439
+    - 1.4323
+    - 0.5338
 
 gripper_config:
   from_yaml: grippers/panda_gripper.yaml

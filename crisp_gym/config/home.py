@@ -58,8 +58,10 @@ home_gopro = [
     0.743,
 ]
 
-# Home pose of the UMI real-robot evaluation (universal_manipulation_interface/eval_real.sh,
-# --home_joints). FastUMI policies deployed with crisp_gym start here (docs/umi-lerobot.md).
+# Home poses of the UMI real-robot evaluation (universal_manipulation_interface/eval_real.sh,
+# --home_joints). Both are kept; crisp_gym/scripts/deploy_umi.sh chooses one with HOME_CONFIG
+# (docs/umi-lerobot.md, D19).
+# UMI_EVAL: the November 2026 evals (combined and v1 teapot checkpoints).
 home_umi_eval = [
     1.4947,
     0.2323,
@@ -68,6 +70,19 @@ home_umi_eval = [
     -1.3159,
     1.4375,
     0.4515,
+]
+
+# UMI_EVAL_20261216: the eval of 2026-12-16 (eval_ian_pick_teapot_v1_umi_20261216). Default of
+# deploy_umi.sh (user decision, 2026-12-17). Its UMI TCP is about 12 cm and 8 degrees away from
+# UMI_EVAL's.
+home_umi_eval_20261216 = [
+    1.6669,
+    0.5065,
+    0.2236,
+    -2.3537,
+    -1.3439,
+    1.4323,
+    0.5338,
 ]
 
 
@@ -92,6 +107,7 @@ class HomeConfig(Enum):
     PANDA = home_panda
     GOPRO = home_gopro
     UMI_EVAL = home_umi_eval
+    UMI_EVAL_20261216 = home_umi_eval_20261216
 
     def randomize(self, noise: float = 0.01) -> list:
         """Randomize the home configuration."""

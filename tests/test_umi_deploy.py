@@ -8,7 +8,9 @@ adapter command the true future end-effector poses. No robot, ROS bring-up or GP
 from __future__ import annotations
 
 import inspect
+import re
 import unittest
+import unittest.mock
 from types import SimpleNamespace
 
 import numpy as np
@@ -221,6 +223,7 @@ try:
     from crisp_gym.policy.umi_lerobot_policy import (
         UmiLerobotPolicy,
         check_env_for_umi,
+        open_gripper_and_wait,
         split_wrapper_overrides,
     )
     from crisp_gym.umi.gripper import GripperLogicConfig
@@ -245,6 +248,134 @@ def _fake_env(**overrides: object) -> SimpleNamespace:
     )
     ctrl = overrides.get("ctrl_type", SimpleNamespace(value="cartesian"))
     return SimpleNamespace(config=SimpleNamespace(**config), cameras=cameras, ctrl_type=ctrl)
+
+
+def _deploy_script_value(name: str) -> str:
+    """Value of ``NAME="..."`` in deploy_umi.sh's edit block."""
+    script = (REPO_ROOT / "crisp_gym" / "scripts" / "deploy_umi.sh").read_text()
+    match = re.search(rf'^{name}="([^"]*)"', script, flags=re.MULTILINE)
+    if match is None:
+        raise AssertionError(f"{name} not set in deploy_umi.sh")
+    return match.group(1)
+
+
+class FakeGripper:
+    """Records crisp_py Gripper calls; the width follows a scripted sequence of readings."""
+
+    def __init__(self, widths: list[float | None], log: list | None = None):
+        """Readings returned one per ``raw_value`` access; the last one repeats."""
+        self.config = SimpleNamespace(use_binary_status_control=True)  # crisp_py default
+        self.widths = list(widths)
+        self.log = log if log is not None else []
+
+    def open(self) -> None:
+        """Record a one-shot open (what the UMI path must not rely on, F7)."""
+        self.log.append(("open",))
+
+    def set_target_status(self, status: bool) -> None:
+        """Record the command (True = close, False = open)."""
+        self.log.append(("set_target_status", status))
+
+    @property
+    def raw_value(self) -> float | None:
+        """The next scripted width reading [m]."""
+        return self.widths.pop(0) if len(self.widths) > 1 else self.widths[0]
+
+
+class FakeClock:
+    """Monotonic clock that advances only when ``sleep`` is called."""
+
+    def __init__(self):
+        """Start at t = 0."""
+        self.now = 0.0
+        self.sleeps: list[float] = []
+
+    def __call__(self) -> float:
+        """Current time [s]."""
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        """Advance the clock instead of sleeping."""
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+class FakeConn:
+    """Records what the policy sends to its inference worker."""
+
+    def __init__(self, log: list):
+        """Append sent messages to ``log``."""
+        self.log = log
+
+    def send(self, msg: object) -> None:
+        """Record the message."""
+        self.log.append(("send", msg))
+
+
+@unittest.skipIf(_WRAPPER_ERROR is not None, f"missing dependency: {_WRAPPER_ERROR}")
+class TestOpenGripperOnReset(unittest.TestCase):
+    """Each episode starts with the gripper open, as in UMI's eval_real.py (D20)."""
+
+    def test_waits_until_open(self):
+        """The open command is the re-published target status; returns once the width is open."""
+        gripper = FakeGripper([0.0, 0.03, 0.066])
+        clock = FakeClock()
+        opened = open_gripper_and_wait(gripper, 0.0652, clock=clock, sleep=clock.sleep)
+        self.assertTrue(opened)
+        self.assertEqual(gripper.log, [("set_target_status", False)])
+        self.assertEqual(len(clock.sleeps), 2)
+
+    def test_already_open_does_not_wait(self):
+        """A gripper that is already open (the robot reads ~0.08 m) returns at once."""
+        clock = FakeClock()
+        gripper = FakeGripper([0.0799])
+        self.assertTrue(open_gripper_and_wait(gripper, 0.0652, clock=clock, sleep=clock.sleep))
+        self.assertEqual(clock.sleeps, [])
+
+    def test_timeout(self):
+        """A gripper that does not open (or has no reading yet) returns False after the timeout."""
+        for widths in ([0.01], [None]):
+            with self.subTest(widths=widths):
+                clock = FakeClock()
+                opened = open_gripper_and_wait(
+                    FakeGripper(widths), 0.0652, timeout_s=1.0, clock=clock, sleep=clock.sleep
+                )
+                self.assertFalse(opened)
+                self.assertGreaterEqual(clock.now, 1.0)
+                self.assertLess(clock.now, 1.2)
+
+    def _policy(self, open_gripper_on_reset: bool, widths: list[float]) -> tuple[object, list]:
+        """A UmiLerobotPolicy without its inference worker, with fake gripper and pipe."""
+        log: list = []
+        policy = UmiLerobotPolicy.__new__(UmiLerobotPolicy)
+        policy.env = SimpleNamespace(gripper=FakeGripper(widths, log))
+        policy.adapter = UmiDeployAdapter(UmiDeployConfig())
+        policy.parent_conn = FakeConn(log)
+        policy.open_gripper_on_reset = open_gripper_on_reset
+        return policy, log
+
+    def test_reset_opens_before_the_episode(self):
+        """reset() opens the gripper before the worker reset; the first observation sees it open."""
+        policy, log = self._policy(True, [0.0799])
+        policy.adapter.observe(np.eye(4), 0.0, {})  # state of the previous episode
+        policy.reset()
+        self.assertEqual(log, [("set_target_status", False), ("send", ("reset", None))])
+        self.assertIsNone(policy.adapter.start_pose)
+
+    def test_reset_without_opening(self):
+        """open_gripper_on_reset false leaves the gripper alone."""
+        policy, log = self._policy(False, [0.0])
+        policy.reset()
+        self.assertEqual(log, [("send", ("reset", None))])
+
+    def test_reset_logs_when_the_gripper_stays_closed(self):
+        """A gripper that does not open is a warning, not an error: the episode still starts."""
+        policy, log = self._policy(True, [0.0])
+        policy_module = "crisp_gym.policy.umi_lerobot_policy"
+        with unittest.mock.patch(f"{policy_module}.GRIPPER_OPEN_TIMEOUT_S", 0.0):
+            with unittest.mock.patch(f"{policy_module}.time.sleep"):
+                with self.assertLogs(policy_module, level="WARNING"):
+                    policy._open_gripper()
 
 
 @unittest.skipIf(_WRAPPER_ERROR is not None, f"missing dependency: {_WRAPPER_ERROR}")
@@ -293,6 +424,7 @@ class TestPolicyWrapperConfig(unittest.TestCase):
         self.assertEqual(gripper, GripperLogicConfig())  # the YAML documents the defaults
         self.assertEqual(config["ee_to_tcp_xyz"], [0.0, 0.0, 0.09])
         self.assertIs(config["gripper_mask"], True)
+        self.assertIs(config["open_gripper_on_reset"], True)
 
     def test_gripper_mask_override(self):
         """--policy.gripper_mask is the wrapper's switch, not a checkpoint config field."""
@@ -318,9 +450,17 @@ class TestPolicyWrapperConfig(unittest.TestCase):
         self.assertFalse((policy_dir / "umi_config.yaml").exists())
 
     def test_home_matches_umi_eval(self):
-        """HomeConfig.UMI_EVAL is eval_real.sh's --home_joints."""
-        expected = [1.4947, 0.2323, 0.2581, -2.5552, -1.3159, 1.4375, 0.4515]
-        self.assertEqual(HomeConfig.UMI_EVAL.value, expected)
+        """The UMI home poses are eval_real.sh's --home_joints (November and 2026-12-16)."""
+        november = [1.4947, 0.2323, 0.2581, -2.5552, -1.3159, 1.4375, 0.4515]
+        dec_16 = [1.6669, 0.5065, 0.2236, -2.3537, -1.3439, 1.4323, 0.5338]
+        self.assertEqual(HomeConfig.UMI_EVAL.value, november)
+        self.assertEqual(HomeConfig.UMI_EVAL_20261216.value, dec_16)
+
+    def test_deploy_script_home(self):
+        """deploy_umi.sh starts episodes at the 2026-12-16 UMI eval home (D19)."""
+        name = _deploy_script_value("HOME_CONFIG")
+        self.assertEqual(name, "UMI_EVAL_20261216")
+        self.assertIn(name, HomeConfig.__members__)
 
     def test_env_yaml(self):
         """umi_gopro_panda builds the env config the UMI policy needs."""
@@ -333,7 +473,8 @@ class TestPolicyWrapperConfig(unittest.TestCase):
         env.cameras = [SimpleNamespace(config=c) for c in config.camera_configs]
         errors, warnings = check_env_for_umi(env, [IMAGE_KEY], self.shapes, 20.0)
         self.assertEqual((errors, warnings), ([], []))
-        self.assertEqual(list(config.robot_config.home_config), HomeConfig.UMI_EVAL.value)
+        home = HomeConfig[_deploy_script_value("HOME_CONFIG")]
+        self.assertEqual(list(config.robot_config.home_config), home.value)
 
 
 if __name__ == "__main__":

@@ -19,6 +19,9 @@ function at the recording rate, it observes the robot, steps the env and returns
 - Live images get UMI's gripper mask unless ``gripper_mask`` is false (like ``-ngm``). It is a
   parameter of this wrapper, set in the policy YAML or with ``--policy.gripper_mask=false``; that
   one ``--policy.`` key is taken out before the others go to the checkpoint's config.
+- Every episode starts with the gripper open, as in UMI's ``eval_real.py``: :meth:`reset` (called
+  by ``deploy_vla.py`` after homing) opens it and waits until it reads fully open
+  (``open_gripper_on_reset``).
 
 Design decisions are logged in docs/umi-lerobot.md.
 """
@@ -38,6 +41,7 @@ from crisp_gym.policy.policy import Action, Observation, Policy, register_policy
 from crisp_gym.umi.deploy import UmiDeployAdapter, UmiDeployConfig
 from crisp_gym.umi.gripper import GripperCommand, GripperLogicConfig
 from crisp_gym.umi.inference import parse_override
+from crisp_gym.util.gripper_command import open_gripper
 
 if TYPE_CHECKING:
     from multiprocessing.connection import Connection
@@ -48,6 +52,8 @@ logger = logging.getLogger(__name__)
 
 IMAGE_PREFIX = "observation.images."
 READY_TIMEOUT_S = 600.0
+GRIPPER_OPEN_TIMEOUT_S = 3.0
+GRIPPER_OPEN_POLL_S = 0.05
 
 
 def _enum_value(value: Any) -> Any:
@@ -117,6 +123,45 @@ def ee_pose_matrix(pose: Any) -> np.ndarray:
     return mat
 
 
+def open_gripper_and_wait(
+    gripper: Any,
+    open_width: float,
+    timeout_s: float = GRIPPER_OPEN_TIMEOUT_S,
+    poll_s: float = GRIPPER_OPEN_POLL_S,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Command the gripper open and wait until it reads at least ``open_width``.
+
+    The command is :func:`crisp_gym.util.gripper_command.open_gripper`: with open/close status
+    control it is ``set_target_status(False)``, the same call the env makes for an open action,
+    which crisp_py keeps re-publishing. ``Gripper.open()`` publishes "open" once and leaves the
+    stored status unchanged: after a close command, the re-published close closes the gripper
+    again (docs/umi-lerobot.md, F7).
+
+    Args:
+        gripper: crisp_py ``Gripper`` (``config``, ``set_target_status`` / ``open`` and
+            ``raw_value`` are used).
+        open_width: Width [m] that counts as open.
+        timeout_s: How long to wait.
+        poll_s: Time between width readings.
+        clock: Monotonic clock (replaceable in tests).
+        sleep: Sleep function (replaceable in tests).
+
+    Returns:
+        True if the gripper reached ``open_width`` in time, False otherwise.
+    """
+    open_gripper(gripper)
+    deadline = clock() + timeout_s
+    while True:
+        width = gripper.raw_value
+        if width is not None and width >= open_width:
+            return True
+        if clock() >= deadline:
+            return False
+        sleep(poll_s)
+
+
 def split_wrapper_overrides(overrides: dict | None, gripper_mask: bool) -> tuple[dict, bool]:
     """Take ``gripper_mask`` out of the ``--policy.`` overrides (the rest is checkpoint config).
 
@@ -150,6 +195,7 @@ class UmiLerobotPolicy(Policy):
         ee_to_tcp_rpy_deg: list[float] | None = None,
         gripper: dict | None = None,
         gripper_mask: bool = True,
+        open_gripper_on_reset: bool = True,
         expected_fps: float | None = 20.0,
         device: str | None = None,
         warmup_runs: int = 3,
@@ -168,6 +214,9 @@ class UmiLerobotPolicy(Policy):
             gripper: Fields of :class:`crisp_gym.umi.gripper.GripperLogicConfig`.
             gripper_mask: Black out the gripper region of live images, as UMI's ``eval_real.py``
                 without ``-ngm``. Must match the training data.
+            open_gripper_on_reset: At each episode start, open the gripper and wait until it
+                reads at least ``gripper.gripper_max_width`` (fully open for the policy), as
+                UMI's eval opens it before every episode.
             expected_fps: Training frame rate; a different env ``control_frequency`` is warned
                 about. None disables the check.
             device: Inference device (default: CUDA if available).
@@ -220,6 +269,7 @@ class UmiLerobotPolicy(Policy):
                 info["n_action_steps"],
             )
         self.adapter = UmiDeployAdapter(deploy_config)
+        self.open_gripper_on_reset = bool(open_gripper_on_reset)
         self.image_keys = list(info["image_shapes"])
         logger.info("[UMI] Deploy config: %s", deploy_config)
 
@@ -271,9 +321,36 @@ class UmiLerobotPolicy(Policy):
 
     @override
     def reset(self) -> None:
-        """Start a new episode: the next observation becomes the start pose."""
+        """Start a new episode: open the gripper; the next observation becomes the start pose."""
+        if self.open_gripper_on_reset:
+            self._open_gripper()
         self.adapter.reset()
         self.parent_conn.send(("reset", None))
+
+    def _open_gripper(self) -> None:
+        """Open the gripper before the first observation of the episode (log, never raise)."""
+        open_width = self.adapter.config.gripper.gripper_max_width
+        start = time.monotonic()
+        try:
+            opened = open_gripper_and_wait(
+                self.env.gripper, open_width, timeout_s=GRIPPER_OPEN_TIMEOUT_S
+            )
+        except Exception:
+            logger.exception("[UMI] Could not open the gripper at the episode start.")
+            return
+        width = self.env.gripper.raw_value
+        if not opened:
+            logger.warning(
+                "[UMI] Gripper not open after %.1f s (width %s m, open = %.4f m); the episode "
+                "starts with the gripper as it is.",
+                GRIPPER_OPEN_TIMEOUT_S,
+                None if width is None else round(float(width), 4),
+                open_width,
+            )
+        elif time.monotonic() - start > GRIPPER_OPEN_POLL_S:
+            logger.info(
+                "[UMI] Opened the gripper (%.1f s, width %.4f m).", time.monotonic() - start, width
+            )
 
     @override
     def shutdown(self) -> None:

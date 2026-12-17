@@ -17,6 +17,7 @@ from crisp_gym.teleop.teleop_robot import TeleopRobot, make_leader
 from crisp_gym.teleop.teleop_robot_config import list_leader_configs
 from crisp_gym.teleop.teleop_sensor_stream import TeleopStreamedPose
 from crisp_gym.util import prompt
+from crisp_gym.util.gripper_command import open_gripper
 from crisp_gym.util.lerobot_features import get_features
 from crisp_gym.util.setup_logger import setup_logging
 
@@ -276,8 +277,14 @@ def main():
                 # Activate incase leader should go to the random home as well
                 leader.robot.home(blocking=False, home_config=random_home)
                 # leader.robot.home(blocking=False)
+                # One-shot open on purpose: the operator toggles the leader gripper with its
+                # button and nothing stores a close command for it. open_gripper() would make
+                # crisp_py keep re-sending "open", which undoes every later button close.
                 leader.gripper.open()
-            env.gripper.open()
+            # Not the one-shot Gripper.open(): crisp_py keeps re-sending the follower's last
+            # close command from the episode, which closes the gripper again
+            # (docs/teleoperation_classes.md, section 4).
+            open_gripper(env.gripper)
 
         with recording_manager:
             while not recording_manager.done():

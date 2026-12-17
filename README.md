@@ -495,6 +495,9 @@ pixi run -e jazzy-lerobot bash crisp_gym/scripts/convert_teleop_umi.sh
   `scripts/mask_and_reencode_fastumi_zarr.py`, then convert it; teleop-umi: the converter masks by
   default). The deploy masks live images the same way; set `GRIPPER_MASK=false` in
   `deploy_umi.sh` only for policies trained on unmasked images.
+- Each episode starts at `HOME_CONFIG` in `deploy_umi.sh` (default `UMI_EVAL_20261216`, the
+  `--home_joints` of the 2026-12-16 UMI eval; `UMI_EVAL` is the November one), with the gripper
+  open: the policy opens it after homing (`open_gripper_on_reset` in `umi_config.yaml`).
 
 ## Acknowledgements
 

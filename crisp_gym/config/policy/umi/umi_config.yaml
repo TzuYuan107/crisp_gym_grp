@@ -23,6 +23,10 @@ expected_fps: 20.0
 # deploy_umi.sh sets it with GRIPPER_MASK.
 gripper_mask: true
 
+# At each episode start (after homing), open the gripper and wait until it reads at least
+# gripper_max_width (fully open for the policy), as eval_real.py opens it before every episode.
+open_gripper_on_reset: true
+
 # Continuous gripper prediction -> open / close (UMI eval_real.py -gb -gtao).
 gripper:
   logic: "trend_aware"            # trend_aware (-gb -gtao) | threshold (-gb) | passthrough

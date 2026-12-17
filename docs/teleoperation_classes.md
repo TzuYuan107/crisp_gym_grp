@@ -286,6 +286,27 @@ default, while each collected observation supplies an image array.
      iterating the observation space. Do not assume these orders match when
      interpreting the combined vector. In the current observation construction,
      enabled fields appear as Cartesian, gripper, joints, sensors, then target.
+7. **Opening the follower gripper at the end of an episode (changed 2026-12-17).**
+     crisp_py's `Gripper` stores the last `set_target_status()` value, which
+     `_set_gripper_action()` sets from the leader's status, and re-sends it on
+     `gripper/gripper_status_commands` at 30 Hz (`publish_frequency`).
+     `Gripper.open()` sends "open" once and leaves the stored value unchanged. So
+     when an episode ended with the follower closed, `on_end`'s
+     `env.gripper.open()` opened it, and once the width passed 0.07 m (the
+     platform adapter's `is_open`) the re-sent "close" closed it again. It stayed
+     closed until teleoperation of the next episode sent the leader's status.
+     Now `on_end` in `record_lerobot_format_leader_follower.py` and
+     `record_gopro.py` (and in `deploy_vla.py`) calls `open_gripper(env.gripper)`
+     from `crisp_gym/util/gripper_command.py`. With status control it sets the
+     stored value to open (`set_target_status(False)`), so crisp_py keeps sending
+     "open"; with position control it calls `open()`. The **leader keeps the
+     one-shot `leader.gripper.open()` on purpose**: the operator toggles the leader
+     gripper with the robot's right button (`callback_button_right` in
+     `crisp_py_gripper_adapter.py`), and nothing stores a close command for it. A
+     stored "open" would be re-sent and undo every later button close. Found by
+     reading crisp_py's `gripper.py` and the adapter; not yet checked on the robot.
+     Tests: `tests/test_gripper_command.py`. Same issue for the UMI deploy:
+     [umi-lerobot.md](umi-lerobot.md), F7 and D21.
 
 ## Source references
 
@@ -294,6 +315,7 @@ default, while each collected observation supplies an image array.
 - Leader configuration: [crisp_gym/teleop/teleop_robot_config.py](../crisp_gym/teleop/teleop_robot_config.py)
 - Follower configuration: YAML files in [crisp_gym/config/envs/](../crisp_gym/config/envs/), loaded by [crisp_gym/envs/manipulator_env_config.py](../crisp_gym/envs/manipulator_env_config.py)
 - Teleoperation closure: [crisp_gym/record/record_functions.py](../crisp_gym/record/record_functions.py)
+- Follower gripper open at the end of an episode: [crisp_gym/util/gripper_command.py](../crisp_gym/util/gripper_command.py)
 - Recording manager and writer: [crisp_gym/record/recording_manager.py](../crisp_gym/record/recording_manager.py)
 - Dataset feature schema: [crisp_gym/util/lerobot_features.py](../crisp_gym/util/lerobot_features.py)
 - Recording orchestration: [crisp_gym/scripts/record_lerobot_format_leader_follower.py](../crisp_gym/scripts/record_lerobot_format_leader_follower.py)

@@ -6,8 +6,8 @@
 # Leave a value empty ("") to use the default from deploy_vla.py. See docs/umi-lerobot.md.
 
 # ============================ EDIT HERE ============================
-REPO_ID="IanHHH698/eval_umi_dp_pick_teapot"   # evaluation result repo
-TASK="pick up the teapot"                     # recorded with the episodes (the policy ignores it)
+REPO_ID="IanHHH698/eval_dp_umilerobot"   # evaluation result repo
+TASK="close_drawer"                     # recorded with the episodes (the policy ignores it)
 NUM_EPISODES=1                                # number of episodes to record
 FPS=20                                        # must match the training data (FastUMI: 20 Hz)
 
@@ -19,7 +19,8 @@ ENV_NAMESPACE=""                      # follower robot ROS namespace (optional)
 ROBOT_TYPE="panda"
 RECORDING_MANAGER="keyboard"          # "keyboard" or "ros"
 HOME_NOISE=0.0                        # noise on home configuration
-HOME_CONFIG="UMI_EVAL"                # HomeConfig name; UMI_EVAL = eval_real.sh --home_joints
+HOME_CONFIG="UMI_EVAL_20261216"       # HomeConfig name = eval_real.sh --home_joints of 2026-12-16;
+                                      # UMI_EVAL = the November evals (crisp_gym/config/home.py)
 LOG_LEVEL="INFO"                      # DEBUG | INFO | WARNING | ERROR | CRITICAL
 NUM_INFERENCE_STEPS=""                # DDIM steps (empty = the checkpoint's, 16 for umi_dp)
 
