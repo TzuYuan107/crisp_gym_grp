@@ -58,6 +58,16 @@ pixi run -e jazzy-policy-aegis python -c "import crisp_gym"
 pixi run -e jazzy-lerobot crisp-check-config
 ```
 
+Once per machine (needs sudo), let ROS 2 receive large camera images such as the 1080p GoPro
+stream. Without it, CycloneDDS drops most frames, and `pixi shell` prints a `[dds_buffers] WARNING`.
+`scripts/set_env.sh` applies the matching Cyclone setting in every pixi shell. See
+[docs/dds-large-images.md](docs/dds-large-images.md).
+
+```bash
+sudo bash scripts/dds_buffers.sh install
+bash scripts/dds_buffers.sh   # status: should end with "ok"
+```
+
 ## Dataset Recording
 
 You can start recording your dataset by running the following command:
