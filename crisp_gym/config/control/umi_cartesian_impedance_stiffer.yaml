@@ -1,0 +1,49 @@
+# Cartesian impedance gains for umi_gopro_panda.yaml, option A of D24 (docs/umi-lerobot.md):
+# crisp's default approach with the stiffness raised to the controller's default caps, half the
+# rotational damping and a tighter error clip. Copied from umi_cartesian_impedance.yaml (the
+# template, crisp's defaults); the values marked "D24" differ. Read the template's notes first.
+#
+# Why (F10, F13): with 600 N/m and 30 Nm/rad the arm ran about 0.35 s behind its target and
+# needed a lead of about 2 cm and 6 deg to make 12 N and 3 Nm. Here 1.3 cm and 2.9 deg make the
+# same pull, and the rotation is braked half as much. 900 and 60 are exactly the default caps,
+# so nothing is clamped and the caps stay as they are.
+# The tighter clip keeps the hardest pull when the arm cannot follow (stiffness * error_clip) at
+# or below the template's: 900 * 0.05 = 45 N (template 60 N), 60 * 0.25 = 15 Nm (template 15 Nm).
+# It does not limit normal tracking: the target led the arm by at most 4.1 cm and 9.6 deg (F13).
+# Homing uses the joint trajectory controller, so these gains do not change it.
+limit_error: true
+limit_torques: true
+
+max_delta_tau: 0.5
+
+nullspace.stiffness: 5.0
+
+stop_commands: false
+
+task.k_pos_x: 900.0  # D24, template 600
+task.k_pos_y: 900.0  # D24, template 600
+task.k_pos_z: 900.0  # D24, template 600
+task.k_rot_x: 60.0  # D24, template 30
+task.k_rot_y: 60.0  # D24, template 30
+task.k_rot_z: 60.0  # D24, template 30
+
+task.d_pos_x: 60.0
+task.d_pos_y: 60.0
+task.d_pos_z: 60.0
+task.d_rot_x: 5.0  # D24, template 10
+task.d_rot_y: 5.0  # D24, template 10
+task.d_rot_z: 5.0  # D24, template 10
+
+task.error_clip.rx: 0.25  # D24, template 0.5
+task.error_clip.ry: 0.25  # D24, template 0.5
+task.error_clip.rz: 0.25  # D24, template 0.5
+task.error_clip.x: 0.05  # D24, template 0.1
+task.error_clip.y: 0.05  # D24, template 0.1
+task.error_clip.z: 0.05  # D24, template 0.1
+
+use_coriolis_compensation: true
+use_friction: true
+use_gravity_compensation: false
+use_local_jacobian: true
+use_operational_space: false
+use_sim_time: false

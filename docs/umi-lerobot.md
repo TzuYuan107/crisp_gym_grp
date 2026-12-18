@@ -13,7 +13,9 @@ controller follows small targets poorly: F10. With D23 the arm reached the cup a
 close, but the gripper did not close. This was a low-level control problem, not the policy: the
 gripper adapter's 0.07 m "open" threshold is above the 0.0653 m the hand reads when open. With the
 threshold at 0.062 m the gripper closes on the robot (F12, 2026-12-18). With both, the arm tilts
-and grasps the cup with action offset 0 and 7 (F13).
+and grasps the cup with action offset 0 and 7 (F13). To make the arm lag less, the UMI env now
+uses its own, stiffer controller gains from crisp_gym (D24): the arm follows its target about twice
+as closely (F14). crisp's clipped gains are tried next, in their own file (D25).
 
 Contents: [1. Three pipelines](#1-three-pipelines) ·
 [2. Gripper](#2-gripper-continuous-in-training-binary-on-the-robot) ·
@@ -220,7 +222,7 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
 | `tcp_offset` 0.19 | Only the UR5 controller. For Franka the TCP is fixed in `franka_interpolation_controller.py`: flange, Rz(−45°), 0.1934 m | `ee_to_tcp_xyz` [0, 0, 0.09] = 0.1934 − 0.1034 (crisp's `panda_hand_tcp`) (D9) |
 | `gripper_max_width` 0.0652 | Scales the predicted fraction to metres; clips commands | `gripper.gripper_max_width` in `umi_config.yaml`: scales the measured width to a fraction, and the prediction to metres for the state machine (D8) |
 | `robot_obs_latency`, `robot_action_latency` 0.2, camera latency 0.125 (from the checkpoint) | Align observations by timestamp; send waypoints 0.2 s early. Together with dropping waypoints already in the past, the arm receives the chunk steps t+8/9 … t+15 | No timestamps: crisp reads pose, gripper and image at each step and sends one action per step. The executed window is reproduced by `action_offset_steps: 7`: steps t+8 … t+15 (D22) |
-| `max_pos_speed` 0.5, `max_rot_speed` 1.2 | Speed cap in the interpolation controller | Not ported. crisp's impedance controller clips the pose error at 0.1 m / 0.5 rad and limits the torque rate (`default_cartesian_impedance.yaml`) |
+| `max_pos_speed` 0.5, `max_rot_speed` 1.2 | Speed cap in the interpolation controller | Not ported. crisp's impedance controller clips the pose error (0.1 m / 0.5 rad with crisp's defaults; 5 cm / 0.25 rad in `umi_cartesian_impedance_stiffer.yaml`, D24; 1 cm / 0.08 rad in `umi_cartesian_impedance_clipped.yaml`, D25) and limits the torque rate |
 | `height_threshold` −0.5 | Table collision: raises a target whose fingertip corners would go below this z (robot base frame, metres). At −0.5 it never triggers | Nothing to match. crisp's equivalent would be the safety box (`min_z` etc. in the env config), which clips the EE position; not set in `umi_gopro_panda.yaml` |
 | `sphere_radius`, `sphere_center`, `tx_left_right` | Collision between two arms | Not needed (one arm) |
 | `gripper_speed` 0.1, `gripper_force` 20 N | Franka Hand grasp | Fixed in the platform adapter: speed 0.1, force 50 N |
@@ -267,6 +269,8 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
 | D21 | **`deploy_vla.py` opens the gripper with `crisp_gym.util.gripper_command.open_gripper`** at the end of each episode, instead of `env.gripper.open()`. With open/close status control it sets the stored target status to open (`set_target_status(False)`), which crisp_py keeps re-publishing; with position control it calls `gripper.open()`; no gripper is a no-op. The UMI policy's start-of-episode open (D20) uses the same function. | User decision (2026-12-17): fix F7 for every policy deployed with `deploy_vla.py`, not only UMI. `set_target_status` alone would fail with position control (crisp_py then has no status publisher), so the helper checks `use_binary_status_control`. |
 | D22 | **Each chunk executes the steps t+8 … t+15 (`action_offset_steps: 7`), not t+1 … t+8.** The adapter skips the first `action_offset_steps` predicted steps and queues the next `steps_per_inference` (8). The gripper logic is unchanged: whole chunk, first 8 steps as the executed horizon, as in UMI. Set in `umi_config.yaml`; `ACTION_OFFSET_STEPS` in `deploy_umi.sh` overrides it (0 = the previous behaviour). If the offset plus 8 is more than the 15 predicted steps, the rest of the chunk runs (at least its last step) and a warning is logged. | User decision (2026-12-17) after F8: this is the window UMI's `eval_real.py` executes. It timestamps step k at camera frame time + k × 50 ms. When the chunk arrives the frame is 0.19–0.24 s old, so the steps t … t+4 are dropped as past (in the 2026-12-17 rollout the first kept step was 5 in all 132 cycles). `exec_actions` then sends the rest 0.2 s early (`robot_action_latency`), and the interpolator drops waypoints that are now in the past, which leaves t+8/9 … t+15. This last drop is computed from the code and the timing; it is not logged. Our pose observation is fresh, while UMI's is about 0.2 s old, so while moving, 7 puts the target a little further ahead than UMI does: lower it to 5–6 if the arm overshoots or jerks between chunks. The other option discussed, anchoring each chunk on the last commanded target, was dropped: UMI works without it (revisited after F9: D23). A fixed offset is the first step; an offset chosen online is P13. |
 | D23 | **The chunk reaches the robot as per-step changes added to the env's last target, as for crisp teleop policies (`use_relative_actions: true` in `umi_gopro_panda.yaml`).** The adapter still builds the absolute targets of the executed steps from the measured pose `T_t`, then queues the changes between consecutive targets: the translation difference and the rotation `R_k R_{k−1}^T`, both in the base frame, which is how the env's relative mode moves its target. The first change of a chunk starts from the chunk step before the executed window (from the measured pose when the window starts at step 0), so chunks join without a jump. The policy's observation is unchanged (measured poses). `use_relative_actions: false` keeps the D22 behaviour (absolute poses from the measured pose, as UMI's `eval_real.py`); the wrapper follows the env's flag and logs the mode at start-up. A warning is logged once when the target gets more than 5 cm or 15° from the arm (e.g. blocked by contact); crisp's error clip (0.1 m / 0.5 rad) limits the force, as for teleop policies. Also as the teleop follower (`gopro_panda_follower.yaml`): `time_to_home` 6 s (was 10 s); the gains were already the same. `ACTION_OFFSET_STEPS` stays 7: with per-step changes it only selects which part of each chunk's motion runs, so test 7 and 0 (teleop policies run from the first step). | User decision (2026-12-18) after F9: align the UMI deploy with the crisp teleop pipeline rather than UMI's `eval_real.py`, so teleop and UMI data train and deploy the same way. crisp teleop records the leader's change per step (`make_teleop_fn`), and at deploy the env adds each predicted change to its last target (`ManipulatorBaseEnv.step`); it never restarts from the measured pose, so when the arm lags the gap grows until the controller moves it. With the same gains, our deploy dropped every rotation the arm had not made at each chunk (F9). |
+| D24 | **The UMI env has its own controller gains, in crisp_gym: `control/umi_cartesian_impedance_stiffer.yaml`** (option A): stiffness 900 N/m and 60 Nm/rad (was 600 and 30), rotational damping 5 (was 10), error clip 5 cm / 0.25 rad (was 0.1 m / 0.5 rad); everything else as crisp's default. `control/umi_cartesian_impedance.yaml` is a template with crisp's default values (the D23 runs, F13): for other gains, copy it under a new name and point `umi_gopro_panda.yaml` at the copy; to go back, point it at the template. crisp_gym's copy of `default_cartesian_impedance.yaml` is removed: crisp_py's file of the same name was always used instead (F11), and the teleop envs keep using it, so they are unchanged. `test_control_configs.py` checks the rules below. | User decision (2026-12-18) after F13: a stiffer controller should need less lead and lag less, and the gains must be adjustable from crisp_gym_grp alone (F11). A turns up today's approach within the controller's default caps (900 and 60, so nothing is clamped and no cap changes): a lead of 1.3 cm and 2.9° now makes the pull that took 2 cm and 6° (12 N, 3 Nm), and the rotation is braked half as much (UMI's Polymetis uses damping 2 with 15 Nm/rad). The tighter clip keeps the hardest pull on a blocked arm (stiffness × clip) at 45 N and 15 Nm, against the template's 60 N and 15 Nm; it does not limit normal tracking (the lead was at most 4.1 cm and 9.6°, F13). Rules for gain files: a name crisp_py does not have; exactly the keys of crisp's default file, so each file overwrites what an earlier session set and a teleop env started later sets it all back (values stay on the controller until it is relaunched); stiffness within the caps, which a file may raise up to 5000 N/m and 100 Nm/rad (F11). Homing uses the joint trajectory controller and is unaffected. Option B, if A still lags: crisp's clipped approach (2500 N/m and 100 Nm/rad with the caps raised, damping 100 and 10, clip 1 cm / 0.08 rad), which pulls harder on small errors and at most 25 N and 8 Nm (P10). |
+| D25 | **Option B in its own file, `control/umi_cartesian_impedance_clipped.yaml`, now used by `umi_gopro_panda.yaml`:** crisp's clipped approach (crisp_py's `clipped_cartesian_impedance.yaml`): stiffness 2500 N/m and 100 Nm/rad, position damping 100, error clip 1 cm / 0.08 rad (4.6°); rotational damping 10 and everything else as crisp's default. It raises `variable_max_stiffness` to 2500 and 100, as its first keys. The D24 file stays as it was; switching is the env's `from_yaml` line. `test_control_configs.py` now checks every `umi_*.yaml` and that a file raising the caps sets them before any stiffness. | User decision (2026-12-18) after F14, in a separate file. F14: the arm needs about 11 N and 3.3 Nm to move whatever the stiffness, so a stiffer spring shrinks the gap that makes it: about 0.4 cm and 1.9° here, against 1.2 cm and 3.1° with D24. crisp's 200 Nm/rad is above the highest rotational cap the controller accepts (100, F11), so 100. The clip caps the pull at 25 N and 8 Nm (template 60 N and 15 Nm), so on a blocked arm it pulls less than any earlier setting. The largest gaps in F13 and F14 stood for about 25 N, so at such peaks the pull stops growing and the target runs further ahead until the demand drops; watch the gap warning. The caps are set first because crisp_py sends the keys in file order and the controller applies them one at a time; a stiffness set before its cap would be clamped, with a warning, until the cap arrives. Raised caps stay until the controller is relaunched, also for later teleop sessions; harmless, because a cap only limits stiffness above it and every other file stays at or below the default caps. Expected side effect: the arm follows more of the policy's step-to-step jitter (F14). |
 
 ## 6. Findings in the existing code
 
@@ -413,20 +417,28 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
      `filter.q`, `filter.dq`, `filter.output_torque` 0.5. Its `k_pos` 400, `nullspace.stiffness`
      2 and `use_friction: false` are overridden by layer 3.
   3. Env file, set as ROS parameters when the env starts (`ManipulatorBaseEnv.initialize`):
-     `cartesian_control_param_config` in the env YAML, the same file for `umi_gopro_panda`,
-     `gopro_panda_follower` and `left_frankagripper_panda`. `find_config` searches crisp_py's
-     `config/` before crisp_gym's (unless `CRISP_CONFIG_PATH` is set), so the file used is crisp_py's
+     `cartesian_control_param_config` in the env YAML: `default_cartesian_impedance.yaml` for
+     `gopro_panda_follower` and `left_frankagripper_panda`, and for `umi_gopro_panda` until D24.
+     `find_config` searches crisp_py's `config/` before crisp_gym's, so the file used is crisp_py's
      copy in the pixi env, not `crisp_gym/config/control/default_cartesian_impedance.yaml`. The
-     two are identical today; editing the crisp_gym copy has no effect. A file with a new name in
-     `crisp_gym/config/control/` is found.
+     two were identical; editing the crisp_gym copy had no effect, so D24 removed it. Setting
+     `CRISP_CONFIG_PATH` reverses the order (`path.py` reverses the whole list): its folders, then
+     crisp_gym's, then crisp_py's, so the crisp_gym copy would then have won. A file with a new
+     name in `crisp_gym/config/control/` is found either way. `higher_nullspace_stiffness.yaml`
+     there is not used by any env, and its values equal the default (its changes are commented out
+     or set back).
 
   The stiffness caps apply to parameter values too: a `k_pos` above 900 or `k_rot` above 60 is
-  clamped with a log warning. crisp_py's `clipped_cartesian_impedance.yaml` (`k` 2500 / 200, `d`
-  100 / 10, clip 1 cm / 0.08 rad; the robot PC's `testfiles/control/` has the same file) therefore
-  needs `variable_max_stiffness.*` raised in the same file. The controller re-reads its parameters
-  every cycle and recomputes stiffness and damping, so no parameter is read-only and no relaunch is
-  needed. The parameters stay set on the controller until it is relaunched, including for a later
-  teleop session.
+  clamped with a log warning, not refused. The caps are parameters themselves
+  (`variable_max_stiffness.translational` and `.rotational`, not set in the robot PC's
+  `controllers.yaml`), so the env file can raise them, but only up to their bounds of 5000 N/m and
+  100 Nm/rad. A cap above its bound is refused, and crisp_py's `set_parameters` then raises at env
+  start. crisp_py's `clipped_cartesian_impedance.yaml` (`k` 2500 / 200, `d` 100 / 10, clip 1 cm /
+  0.08 rad; the robot PC's `testfiles/control/` has the same file) therefore runs at most at 2500 /
+  100 with the caps raised; `k_rot` 200 needs a code change (layer 1). The controller re-reads its
+  parameters every cycle and recomputes stiffness and damping, so no parameter is read-only and no
+  relaunch is needed. The parameters stay set on the controller until it is relaunched, including
+  for a later teleop session.
 - **F13: D23 on the robot: the arm tilts and grasps the cup with offset 0 and 7 (2026-12-18).**
   One episode each (`eval_dp_umilerobot_action_offset_0_fixed_rotation`, `..._7_fixed_rotation`),
   compared with the two F9 runs. The target is rebuilt by adding the recorded per-step actions to
@@ -475,6 +487,40 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
   2026-12-18). Any setup that reads a different open width (other fingertips, a new gripper
   homing) must keep the threshold below that width: check `gripper/joint_states` with the gripper
   open.
+- **F14: D24 on the robot: the arm tracks closer; the remaining gap is mostly a constant load,
+  not delay (2026-12-18).** One episode at offset 0 (`eval_dp_umilerobot_action_offset_0_stiff900`),
+  compared with F13's offset-0 run (crisp's default gains). Measured as in F13.
+
+  | | F13, offset 0 (600 N/m, 30 Nm/rad) | D24, offset 0 (900 N/m, 60 Nm/rad) |
+  |---|---|---|
+  | Target ahead of the arm (median, max) | 1.9 cm, 4.1 cm; 6.4°, 9.6° | 1.2 cm, 2.8 cm; 3.1°, 4.0° |
+  | Arm behind the target (best-aligning shift) | 0.35 s | 0.25 s |
+  | Tilt asked → achieved (sum over chunks) | +26° → +19° (70%) | +23° → +20° (88%) |
+  | Per-chunk correlation, asked vs achieved (3 axes) | 1.0 / 0.7 / 0.9 | 1.0 / 0.8 / 1.0 |
+  | Gap as pull (median, stiffness × gap) | 11.6 N, 3.4 Nm | 11.0 N, 3.3 Nm |
+  | Speed while moving, commanded / arm | 4.0 / 3.9 cm/s | 3.7 / 3.5 cm/s |
+  | Policy sends close | 24.8 s | 27.6 s |
+  | Change of rotation per frame (RMS), arm / commanded | 0.04° / 0.17° | 0.08° / 0.17° |
+
+  - **The gains were in force:** the gap shrank by the stiffness ratio (1.5× and 2×), and the
+    pull it stands for stayed at about 11 N and 3.3 Nm. The arm needs that pull to move,
+    whatever the stiffness; a stiffer spring makes it from a smaller gap. The clip (5 cm, 14°)
+    never engaged.
+  - **The remaining gap is mostly a constant load, not delay:** of the 1.2 cm, a median 1.0 cm
+    is along the direction of motion and 0.8 cm across it. The rotation gap is mostly a steady
+    +2.6° about the tilt axis, while the tilt turns about 1°/s; the 0.25 s lag and the damping
+    explain less than 0.3° of that. So most of it is a static resistance: friction at low speed
+    (crisp's friction model gives almost nothing near zero velocity) or a gravity or payload
+    model mismatch (F10). Holding the same pull with crisp's clipped gains (B) would take about
+    0.4 cm and 1.9°. A controller with an integral term would remove it, but crisp's has none.
+  - **More jitter, but no oscillation:** the arm now follows more of the policy's step-to-step
+    jitter (rotation 2×, position 1.5×). The commanded targets are rougher still, and there is
+    no new frequency peak and no alternating sign, so this is the arm following the targets more
+    closely, not the controller ringing.
+  - **The episode was slower because of the policy:** it commanded 3.7 cm/s instead of 4.0, and
+    the arm kept up with that. It also asked for less rotation (tilt +23° instead of +26°, yaw +5°
+    instead of +13°), perhaps because the arm now does what it asks. With one episode each, this
+    is not established.
 
 ## 7. Files
 
@@ -504,7 +550,11 @@ training image and in tests. The training image imports it from the bind-mounted
 | `crisp_gym/util/gripper_command.py` | `open_gripper`: opens the gripper with the command crisp_py keeps re-publishing (F7, D21); used by `deploy_vla.py`, the UMI policy and the follower in both recording scripts |
 | `crisp_gym/scripts/deploy_vla.py` (changed) | `on_end` opens the gripper with `open_gripper` (D21) |
 | `crisp_gym/config/policy/umi/umi_config.yaml` | Deploy parameters: steps per inference, action offset (D22), TCP offset, gripper logic, live gripper mask, gripper open at episode start |
-| `crisp_gym/config/envs/umi_gopro_panda.yaml` | Deploy env: 20 Hz, axis-angle actions added to the last target (`use_relative_actions: true`, D23), gains and homing time (6 s) as the teleop follower, GoPro `front` 224×224, home pose `UMI_EVAL_20261216` |
+| `crisp_gym/config/envs/umi_gopro_panda.yaml` | Deploy env: 20 Hz, axis-angle actions added to the last target (`use_relative_actions: true`, D23), homing time (6 s) as the teleop follower, own gains (`umi_cartesian_impedance_clipped.yaml` since D25, before that `_stiffer`, D24), GoPro `front` 224×224, home pose `UMI_EVAL_20261216` |
+| `crisp_gym/config/control/umi_cartesian_impedance.yaml` | Template with crisp's default gains (the D23 runs, F13) and notes on how gain files are found and applied; copy it under a new name for other gains (D24) |
+| `crisp_gym/config/control/umi_cartesian_impedance_stiffer.yaml` | Option A (D24, F14): stiffness at the controller's default caps, half the rotational damping, tighter error clip |
+| `crisp_gym/config/control/umi_cartesian_impedance_clipped.yaml` | Option B, the UMI env's gains since D25: crisp's clipped approach, 2500 N/m and 100 Nm/rad with the caps raised, clip 1 cm / 0.08 rad |
+| `crisp_gym/config/control/default_cartesian_impedance.yaml` (removed) | Was a copy of crisp_py's file of the same name, which was always used instead (F11, D24) |
 | `crisp_gym/config/home.py` (changed) | Adds `HomeConfig.UMI_EVAL_20261216` (default) and `UMI_EVAL`: the `--home_joints` of the user's UMI evals (D19) |
 | `crisp_gym/policy/__init__.py` (changed) | Registers `UmiLerobotPolicy` |
 
@@ -526,7 +576,8 @@ and the "UMI handheld data (FastUMI)" section of the README.
 | `test_umi_pose_repr.py` (13) | pose maths against scipy and UMI's `pose_util`; one sample equals UMI's `UmiDataset` computation; action round trip equals UMI's `convert_pose_mat_rep` backward; world-frame invariance |
 | `test_umi_dataset.py` (10) | every wrapped sample equals the reference (including episode padding); images and `_is_pad` pass through; stats; noise touches only the `wrt_start` dims; pickling; episode subsets |
 | `test_umi_gripper.py` (12) | ported state machines decide exactly as UMI's on random sequences; polarity; horizon aggregation |
-| `test_umi_deploy.py` (42) | deploy features equal training features on the same trajectory; a perfect policy reproduces the true future EE poses through the TCP offset, with action offset 0 and 7; with relative actions (D23) the changes added to the target trace the true future poses, rebuild each chunk's targets (offset 0 and 7), keep advancing when the arm lags (absolute targets start over) and match crisp's own update (scipy); the target-gap warning fires once per excursion and in the wrapper; executed window, offsets past the chunk, invalid offsets, gripper horizon unchanged, `--policy.action_offset_steps` and `deploy_umi.sh` (D22); reset/start pose; live images masked by default and passed through with the mask off; `--policy.gripper_mask`; env checks; YAML configs; `deploy_umi.sh` sets the mask; gripper opened at episode start with the re-published command, waiting, timeout and switch (D20); home pose the same in `deploy_umi.sh`, `home.py` and the env YAML (D19); env YAML aligned with the teleop follower: relative actions, gains, 6 s homing (D23) |
+| `test_umi_deploy.py` (42) | deploy features equal training features on the same trajectory; a perfect policy reproduces the true future EE poses through the TCP offset, with action offset 0 and 7; with relative actions (D23) the changes added to the target trace the true future poses, rebuild each chunk's targets (offset 0 and 7), keep advancing when the arm lags (absolute targets start over) and match crisp's own update (scipy); the target-gap warning fires once per excursion and in the wrapper; executed window, offsets past the chunk, invalid offsets, gripper horizon unchanged, `--policy.action_offset_steps` and `deploy_umi.sh` (D22); reset/start pose; live images masked by default and passed through with the mask off; `--policy.gripper_mask`; env checks; YAML configs; `deploy_umi.sh` sets the mask; gripper opened at episode start with the re-published command, waiting, timeout and switch (D20); home pose the same in `deploy_umi.sh`, `home.py` and the env YAML (D19); env YAML aligned with the teleop follower: relative actions, 6 s homing (D23); own gains file from crisp_gym (D24) |
+| `test_control_configs.py` (6) | gain files in `crisp_gym/config/control/`: none shares a name with crisp_py's (it would be used instead); stiffness within the caps in force and caps within the controller's bounds; every `umi_*.yaml` sets exactly crisp's default keys (raised caps allowed); raised caps come before any stiffness (D25); the template equals crisp's default; no UMI file pulls harder on a blocked arm than the template (D24) |
 | `test_gripper_command.py` (5) | `open_gripper` sets the re-published status with status control, uses `open()` with position control, ignores no gripper; `deploy_vla.py` and both recording scripts no longer call `env.gripper.open()` (D21); the recording scripts keep the leader's one-shot open |
 | `test_umi_image_mask.py` (7) | the mask equals UMI's `draw_predefined_mask` pixel for pixel (uint8 and float, several sizes; skipped without the UMI repo); masked area at 224×224; input not modified |
 | `test_umi_train.py` (8) | argument split (misspelled `--umi.` options fail); hook installation; the installed LeRobot still has the hook; both splits wrapped |
@@ -544,6 +595,12 @@ integration tests (no diffusers there) and the 4 `test_umi_real_dataset.py` test
 path (`FastUMI_Data/dataset/lerobot/ian_pick_teapot_v1_combined`, unmasked) no longer exists. With
 `UMI_LEROBOT_DATASET` pointing at the masked `ian_pick_teapot_v1_combined_masked_tag`, those 4 pass.
 In `jazzy-policy` the 3 integration tests and `test_umi_deploy.py` (45 tests) passed. `ruff check .` passes.
+
+After D25: 150 tests in `jazzy-lerobot`, 7 skipped as above, and 1 failure:
+`test_deploy_script_sets_action_offset`, because the local `deploy_umi.sh` has
+`ACTION_OFFSET_STEPS=0` for the F13 and F14 runs, and the test expects the committed default of
+7. In `jazzy-policy`, `test_umi_deploy.py`, `test_control_configs.py` and `test_env_configs.py`
+(53 tests) gave the same one failure. `ruff check .` passes.
 
 ## 9. Before the first robot run
 
@@ -567,7 +624,10 @@ In `jazzy-policy` the 3 integration tests and `test_umi_deploy.py` (45 tests) pa
 - **Arm motion:** UMI's controller (Polymetis Cartesian impedance, stiffness 750 N/m and 15 Nm/rad,
   damping 37 and 2, targets interpolated at 1 kHz, speed cap 0.5 m/s and 1.2 rad/s) differs from
   crisp's `default_cartesian_impedance.yaml` (600 N/m and 30 Nm/rad, damping 60 and 10, a new
-  target every 50 ms, error clip 0.1 m / 0.5 rad, no speed cap). Watch for lag or jerks (P10).
+  target every 50 ms, error clip 0.1 m / 0.5 rad, no speed cap). Since D24 the UMI env uses
+  `umi_cartesian_impedance_stiffer.yaml` instead (900 N/m and 60 Nm/rad, damping 60 and 5, clip
+  5 cm / 0.25 rad), and since D25 `umi_cartesian_impedance_clipped.yaml` (2500 N/m and
+  100 Nm/rad, damping 100 and 10, clip 1 cm / 0.08 rad). Watch for lag or jerks (P10).
   On the first run, both arms barely moved toward targets only a few mm away (F8). With D22
   the arm did not follow small rotations (F9). With D23 the target keeps moving when the arm
   lags, as for teleop policies; the log warns once when it gets more than 5 cm or 15° from the
@@ -603,7 +663,7 @@ Not implemented; waiting for a decision.
 | P7 | UMI `eval_real.py`: divide the gripper observation by `max_gripper_width` (F1) | F1 |
 | P8 | Done (D15): masked training data (FastUMI zarr masked before conversion; teleop-umi converter), live mask at deploy with a switch (`GRIPPER_MASK`, default on). The masked teapot zarr was converted and uploaded on 2026-12-14 as `IanHHH698/pick_teapot_v1_combined_mask_umi_to_lerobot` (checked: the mask area is black), the default of `docker_train_umi_dp.sh`. Its upload stopped before LeRobot's `v3.0` tag, which `lerobot-train` requires. Fixed the same day: FastUMI's new `push_lerobot_to_hub.py` (now the upload step of `convert_zarr_to_lerobot.sh`) added the card and the tag and checked every file at the tag; see `ZARR_TO_LEROBOT.md` §9 | F2 |
 | P9 | Inference time: if a prediction does not fit in one 50 ms step, the arm pauses every 8 steps and the rollout runs slower than the demonstrations. Options: fewer DDIM steps (`NUM_INFERENCE_STEPS`), skip the actions already in the past as UMI does, or predict in the background. First run: a prediction takes 43.5 ms, and the late-frame warnings are 0–6 ms. The skipping is covered by D22 | §9 Latency |
-| P10 | A UMI-specific impedance file for `umi_gopro_panda.yaml`, only if the arm lags or jerks. The gains of the two controllers are not directly comparable, so tune on the robot. First run: both arms respond similarly to small offsets (F8), so it is not needed for now. F9: the arm did not follow small rotations; D23 is tried first. Candidates from F10: check the end-effector centre of mass on the robot (the mass already looks like it includes the camera); then measure small step and ramp targets (1–5°, 2–10 mm) with lower `d_rot` (toward Polymetis' 2), higher `k_rot`, or crisp's clipped configuration. Test files go in `crisp_gym/config/control/` under a new name, referenced from `umi_gopro_panda.yaml` (F11) | §9 Arm motion, F10 |
+| P10 | Tune the UMI env's controller gains on the robot. History: not needed after the first run (F8); after F9, D23 was tried first; F10 explains the lag. Now: option A is D24; one run tracked closer (gap 1.2 cm and 3.1° instead of 1.9 cm and 6.4°), and the rest of the gap is mostly a constant load of about 11 N and 3.3 Nm, not delay (F14). Compare each run with the F13 measures (lag, lead, tilt asked → achieved, time to close), same action offset, one gains change at a time. B, crisp's clipped approach, is D25 (being tested). Next: check the end-effector centre of mass on the robot (the mass already looks like it includes the camera); measure small step and ramp targets (1–5°, 2–10 mm). New gain files: copy `umi_cartesian_impedance.yaml` under a new name (D24, F11) | §9 Arm motion, F10, D24 |
 | P11 | Done (D21): `deploy_vla.py` `on_end` opens the gripper with a command that stays in force | F7 |
 | P12 | Port UMI's `-m`: show the first frame of a training episode over the live image, to set up the scene | §4 `-m` |
 | P13 | Choose the action offset online instead of a fixed 7, e.g. from the measured prediction time and the arm's lag (target − measured pose), or so that the first target is a set distance ahead of the arm. Next, after D22 is tested on the robot (user, 2026-12-17). With D23 the offset only selects which part of each chunk runs; 7 and 0 both work (F13) | D22, F8 |

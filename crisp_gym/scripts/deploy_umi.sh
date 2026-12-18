@@ -24,7 +24,7 @@ HOME_CONFIG="UMI_EVAL_20261216"       # HomeConfig name = eval_real.sh --home_jo
                                       # UMI_EVAL = the November evals (crisp_gym/config/home.py)
 LOG_LEVEL="INFO"                      # DEBUG | INFO | WARNING | ERROR | CRITICAL
 NUM_INFERENCE_STEPS=""                # DDIM steps (empty = the checkpoint's, 16 for umi_dp)
-ACTION_OFFSET_STEPS=7                 # predicted steps skipped per chunk: 7 executes t+8 .. t+15
+ACTION_OFFSET_STEPS=0                 # predicted steps skipped per chunk: 7 executes t+8 .. t+15
                                       # like UMI eval_real.py (D22); 0 = t+1 .. t+8, as teleop
                                       # policies; with relative actions try both (D23)
 

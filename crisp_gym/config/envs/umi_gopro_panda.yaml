@@ -10,9 +10,14 @@
 # - Home pose from the UMI eval of 2026-12-16 (eval_real.sh --home_joints,
 #   HomeConfig.UMI_EVAL_20261216). deploy_vla.py homes to the HomeConfig that deploy_umi.sh
 #   names (HOME_CONFIG); this copy is used only by code that homes without one. Keep both equal.
+# - Controller gains, own files in crisp_gym/config/control (D24, D25); switch with from_yaml below:
+#   umi_cartesian_impedance_clipped.yaml (D25, under test): crisp's clipped approach, 2500 N/m and
+#     100 Nm/rad with a 1 cm / 4.6 deg error clip.
+#   umi_cartesian_impedance_stiffer.yaml (D24, F14): 900 N/m and 60 Nm/rad.
+#   umi_cartesian_impedance.yaml: crisp's default values, as the teleop follower (D23 runs, F13).
 #
-# Same as gopro_panda_follower.yaml / the crisp teleop setup (D23): the controller gains, homing
-# time (6 s) and use_relative_actions true. The policy predicts poses relative to the gripper; the
+# Same as gopro_panda_follower.yaml / the crisp teleop setup (D23): homing time (6 s) and
+# use_relative_actions true. The policy predicts poses relative to the gripper; the
 # UMI wrapper turns them into per-step changes [dx, dy, dz, drx, dry, drz, gripper] in the robot
 # base frame, and the env adds each one to its last target, as for teleop-trained policies.
 # use_relative_actions: false sends absolute poses built on the measured pose at each prediction
@@ -30,7 +35,7 @@ observations_to_include_to_state:
   - observation.state.gripper
 
 cartesian_control_param_config:
-  from_yaml: control/default_cartesian_impedance.yaml
+  from_yaml: control/umi_cartesian_impedance_clipped.yaml
 joint_control_param_config: null
 
 robot_config:

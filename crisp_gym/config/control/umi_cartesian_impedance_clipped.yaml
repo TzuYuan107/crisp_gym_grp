@@ -1,0 +1,56 @@
+# Cartesian impedance gains for umi_gopro_panda.yaml, option B of D24, tried as D25
+# (docs/umi-lerobot.md): crisp's clipped approach, a very stiff spring with a tight error clip.
+# Copied from umi_cartesian_impedance.yaml (the template, crisp's defaults); the values marked
+# "D25" differ. Read the template's notes first.
+#
+# Values from crisp_py's control/clipped_cartesian_impedance.yaml, except the rotational
+# stiffness: crisp's 200 Nm/rad is above the highest cap the controller accepts (100), so 100.
+# Why (F14): with 900 N/m and 60 Nm/rad the arm still needs about 11 N and 3.3 Nm to move, from a
+# gap of 1.2 cm and 3.1 deg. Here about 0.4 cm and 1.9 deg make the same pull.
+# The clip caps the hardest pull at 2500 * 0.01 = 25 N and 100 * 0.08 = 8 Nm (template: 60 N,
+# 15 Nm). In F13 and F14 the largest gap stood for about 25 N, so at such peaks the pull stops
+# growing and the target runs further ahead until the demand drops (gap warning at 5 cm / 15 deg).
+#
+# The caps are raised first, before the stiffness, so the controller never clamps it while the
+# file is applied. They stay raised until the controller is relaunched, also after switching to
+# another gains file or to teleop. That is harmless: a cap only limits stiffness above it, and the
+# other files stay at or below the default caps (900 N/m, 60 Nm/rad).
+variable_max_stiffness.translational: 2500.0  # D25, controller default 900
+variable_max_stiffness.rotational: 100.0  # D25, controller default 60 (highest accepted: 100)
+
+limit_error: true
+limit_torques: true
+
+max_delta_tau: 0.5
+
+nullspace.stiffness: 5.0
+
+stop_commands: false
+
+task.k_pos_x: 2500.0  # D25, template 600
+task.k_pos_y: 2500.0  # D25, template 600
+task.k_pos_z: 2500.0  # D25, template 600
+task.k_rot_x: 100.0  # D25, template 30 (crisp's clipped file: 200)
+task.k_rot_y: 100.0  # D25, template 30 (crisp's clipped file: 200)
+task.k_rot_z: 100.0  # D25, template 30 (crisp's clipped file: 200)
+
+task.d_pos_x: 100.0  # D25, template 60
+task.d_pos_y: 100.0  # D25, template 60
+task.d_pos_z: 100.0  # D25, template 60
+task.d_rot_x: 10.0
+task.d_rot_y: 10.0
+task.d_rot_z: 10.0
+
+task.error_clip.rx: 0.08  # D25, template 0.5
+task.error_clip.ry: 0.08  # D25, template 0.5
+task.error_clip.rz: 0.08  # D25, template 0.5
+task.error_clip.x: 0.01  # D25, template 0.1
+task.error_clip.y: 0.01  # D25, template 0.1
+task.error_clip.z: 0.01  # D25, template 0.1
+
+use_coriolis_compensation: true
+use_friction: true
+use_gravity_compensation: false
+use_local_jacobian: true
+use_operational_space: false
+use_sim_time: false

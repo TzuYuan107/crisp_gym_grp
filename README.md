@@ -500,11 +500,16 @@ pixi run -e jazzy-lerobot bash crisp_gym/scripts/convert_teleop_umi.sh
   commands. Thresholds are in `crisp_gym/config/policy/umi/umi_config.yaml`.
 - The policy predicts poses relative to the gripper. The deploy sends them as per-step changes
   that the env adds to its last target, as for teleop-trained policies (`use_relative_actions:
-  true` in `umi_gopro_panda.yaml`, which also uses the teleop follower's gains and 6 s homing).
+  true` in `umi_gopro_panda.yaml`, which also uses the teleop follower's 6 s homing).
   With `false` it sends absolute poses built on the measured pose at each prediction, as UMI's
   `eval_real.py`; with that, the arm did not follow small rotations and missed the cup. The env
   needs `orientation_representation: angle_axis`; the policy checks it at start-up and logs a
   warning when the target gets more than 5 cm or 15° from the arm.
+- The UMI env has its own, stiffer controller gains, chosen by `from_yaml` in
+  `umi_gopro_panda.yaml`: `crisp_gym/config/control/umi_cartesian_impedance_clipped.yaml` (crisp's
+  clipped gains, the current one) or `umi_cartesian_impedance_stiffer.yaml`. To try other gains, copy
+  `umi_cartesian_impedance.yaml` (crisp's defaults) under a new name and point the env YAML at
+  it. A file named like one of crisp_py's has no effect: crisp_py's file is used instead.
 - Gripper mask, as in UMI: train on masked images (FastUMI: mask the zarr with UMI's
   `scripts/mask_and_reencode_fastumi_zarr.py`, then convert it; teleop-umi: the converter masks by
   default). The deploy masks live images the same way; set `GRIPPER_MASK=false` in

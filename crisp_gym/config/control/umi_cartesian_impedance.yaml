@@ -1,0 +1,55 @@
+# Cartesian impedance gains: TEMPLATE with crisp's default values (the D23 runs, F13).
+# The values equal crisp_py's control/default_cartesian_impedance.yaml, which the teleop envs use.
+# To try other gains, copy this file under a new name and point the env YAML at it
+# (cartesian_control_param_config.from_yaml), as umi_gopro_panda.yaml does with
+# umi_cartesian_impedance_stiffer.yaml. Background: docs/umi-lerobot.md, F10, F11 and D24.
+#
+# - A file here is used only if crisp_py has no file of the same name: find_config searches
+#   crisp_py's config/ first. This is why crisp_gym keeps no copy of
+#   default_cartesian_impedance.yaml.
+# - When the env starts, every key is set as a ROS parameter on the controller; no relaunch is
+#   needed. Values stay until the controller is relaunched. Keep exactly the keys of crisp's
+#   default file: then this file overwrites everything an earlier session set, and a teleop env
+#   started later sets everything back (tests/test_control_configs.py checks it).
+# - Stiffness above the controller's cap (variable_max_stiffness: 900 N/m and 60 Nm/rad unless
+#   set) is clamped, with a warning only in the controller's log on the robot PC. A file may add
+#   variable_max_stiffness.translational / .rotational to raise the caps, up to 5000 N/m and
+#   100 Nm/rad; a higher value is refused and the env does not start.
+# - Hardest pull when the arm cannot follow (e.g. blocked): stiffness * error_clip, here 60 N and
+#   15 Nm.
+limit_error: true
+limit_torques: true
+
+max_delta_tau: 0.5
+
+nullspace.stiffness: 5.0
+
+stop_commands: false
+
+task.k_pos_x: 600.0
+task.k_pos_y: 600.0
+task.k_pos_z: 600.0
+task.k_rot_x: 30.0
+task.k_rot_y: 30.0
+task.k_rot_z: 30.0
+
+task.d_pos_x: 60.0
+task.d_pos_y: 60.0
+task.d_pos_z: 60.0
+task.d_rot_x: 10.0
+task.d_rot_y: 10.0
+task.d_rot_z: 10.0
+
+task.error_clip.rx: 0.5
+task.error_clip.ry: 0.5
+task.error_clip.rz: 0.5
+task.error_clip.x: 0.1
+task.error_clip.y: 0.1
+task.error_clip.z: 0.1
+
+use_coriolis_compensation: true
+use_friction: true
+use_gravity_compensation: false
+use_local_jacobian: true
+use_operational_space: false
+use_sim_time: false

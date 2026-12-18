@@ -703,11 +703,17 @@ class TestPolicyWrapperConfig(unittest.TestCase):
         self.assertEqual((errors, warnings), ([], []))
         home = HomeConfig[_deploy_script_value("HOME_CONFIG")]
         self.assertEqual(list(config.robot_config.home_config), home.value)
-        # Aligned with the crisp teleop follower (D23): relative actions, gains, homing time.
+        # Aligned with the crisp teleop follower (D23): relative actions, homing time.
         teleop = make_env_config("gopro_panda_follower")
         self.assertIs(config.use_relative_actions, True)
         self.assertEqual(config.use_relative_actions, teleop.use_relative_actions)
+        # Own gains file from crisp_gym, stiffer than the teleop follower's (D24, D25).
+        control_dir = REPO_ROOT / "crisp_gym" / "config" / "control"
         self.assertEqual(
+            config.cartesian_control_param_config,
+            (control_dir / "umi_cartesian_impedance_clipped.yaml").resolve(),
+        )
+        self.assertNotEqual(
             config.cartesian_control_param_config, teleop.cartesian_control_param_config
         )
         self.assertEqual(config.robot_config.time_to_home, 6.0)
