@@ -83,6 +83,27 @@ pixi run -e jazzy-lerobot crisp-record-leader-follower \
 
 Once the recording interface opens, you can select your hardware settings for the teleoperation **leader** and **follower**. For detailed instructions on how to set up your own leader and follower configurations, please check the yaml files in the crisp_gym_grp/crisp_gym/config/envs/general_panda_follower.yaml, crisp_gym_grp/crisp_gym/config/teleop/general_panda_leader.yaml.
 
+**Default setup.** We normally record with this leader and follower:
+
+| Role | Name to select | File |
+|---|---|---|
+| Leader | `general_panda_leader` | `crisp_gym/config/teleop/general_panda_leader.yaml` |
+| Follower | `left_frankagripper_panda` | `crisp_gym/config/envs/left_frankagripper_panda.yaml` |
+
+Deployment uses the same follower config by default (see "Default env config" under Inference).
+
+The follower prompt already suggests `left_frankagripper_panda`. The leader prompt suggests
+`right_panda`, a different config that uses the right arm's gripper file
+(`grippers/gripper_right.yaml`), so type `general_panda_leader` instead of pressing Enter.
+To skip both prompts, pass `--leader-config general_panda_leader --follower-config
+left_frankagripper_panda`, or set `LEADER_CONFIG` and `FOLLOWER_CONFIG` at the top of
+[record_leader_follower.sh](crisp_gym/scripts/record_leader_follower.sh). That script runs the same
+recording with the values set at its top; run it from the repository root:
+
+```bash
+pixi run -e jazzy-lerobot bash crisp_gym/scripts/record_leader_follower.sh
+```
+
 All follower configurations (e.g. `left_frankagripper_panda`, `no_cam_panda`) are YAML files in `crisp_gym/config/envs/`; the name you select is the file name without `.yaml`. The prompt lists them in alphabetical order.
 
 A follower configuration can also be a Python class, for a config that YAML cannot express (e.g. a value that has to be computed). Subclass `PandaEnvConfig` (or `FrankaEnvConfig` for an FR3) in [manipulator_env_config.py](crisp_gym/envs/manipulator_env_config.py), override the defaults you need, and register it in `STRING_TO_CONFIG`; the comment above `STRING_TO_CONFIG` has a full example. Give it a name that has no YAML file: a registered name takes precedence, and the YAML file with that name is ignored without a warning. Registered classes are listed first in the prompt.
@@ -367,8 +388,14 @@ straight onto the GPU, the 12 GB of weights are held twice and loading runs out 
 with `LOW_VRAM=true` (or pass `--policy.text_encoder_device=cpu` at deployment) so the 11 GB
 UMT5-XXL text encoder stays on the CPU.
 
+- **Default env config:** we deploy with `left_frankagripper_panda`
+(`crisp_gym/config/envs/left_frankagripper_panda.yaml`), the same follower config we record with
+(see "Default setup" under Dataset Recording). When `--env-config` is not given (`ENV_CONFIG=""`
+in `deploy_vla.sh`), the prompt suggests it, so press Enter. To skip the prompt, pass
+`--env-config left_frankagripper_panda` or set `ENV_CONFIG="left_frankagripper_panda"`.
+
 - **Use the same env config as for recording.** The env config (`--env-config`, or `ENV_CONFIG` in
-`deploy_vla.sh`; e.g. `crisp_gym/config/envs/general_panda_follower.yaml`) decides how each
+`deploy_vla.sh`; by default `crisp_gym/config/envs/left_frankagripper_panda.yaml`) decides how each
 observation is computed. A policy only works if it gets inputs computed the same way as its
 training data. A mismatch raises no error. The robot just behaves strangely. The dataset records
 the env config used for recording in `meta/crisp_meta.json`. At start-up, deployment compares it
