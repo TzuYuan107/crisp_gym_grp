@@ -15,7 +15,8 @@ gripper adapter's 0.07 m "open" threshold is above the 0.0653 m the hand reads w
 threshold at 0.062 m the gripper closes on the robot (F12, 2026-12-18). With both, the arm tilts
 and grasps the cup with action offset 0 and 7 (F13). To make the arm lag less, the UMI env now
 uses its own, stiffer controller gains from crisp_gym (D24): the arm follows its target about twice
-as closely (F14). crisp's clipped gains are tried next, in their own file (D25).
+as closely (F14). With crisp's clipped gains, in their own file (D25), it follows within 0.5 cm and
+1.8°, 0.1 s behind (F15).
 
 Contents: [1. Three pipelines](#1-three-pipelines) ·
 [2. Gripper](#2-gripper-continuous-in-training-binary-on-the-robot) ·
@@ -521,6 +522,40 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
     the arm kept up with that. It also asked for less rotation (tilt +23° instead of +26°, yaw +5°
     instead of +13°), perhaps because the arm now does what it asks. With one episode each, this
     is not established.
+- **F15: D25 on the robot: the arm follows its target within 0.5 cm and 1.8°, 0.1 s behind;
+  the jitter that remains comes from the chunk joins (2026-12-18).** One episode at offset 0
+  (`eval_dp_umilerobot_action_offset_0_stiff2500`), compared with F13's and F14's offset-0 runs.
+
+  | | crisp default (F13) | D24, 900 / 60 (F14) | D25, 2500 / 100 |
+  |---|---|---|---|
+  | Target ahead of the arm (median, max) | 1.9 cm, 4.1 cm; 6.4°, 9.6° | 1.2 cm, 2.8 cm; 3.1°, 4.0° | 0.5 cm, 1.1 cm; 1.8°, 3.4° |
+  | Arm behind the target (best-aligning shift) | 0.35 s | 0.25 s | 0.10 s |
+  | Pull (median, from the clipped error) | 11.6 N, 3.4 Nm | 11.0 N, 3.3 Nm | 12.4 N, 3.1 Nm |
+  | Error clip reached | never | never | never |
+  | Speed while moving, commanded / arm | 4.0 / 3.9 cm/s | 3.7 / 3.5 cm/s | 4.3 / 4.2 cm/s |
+  | Policy sends close | 24.8 s | 27.6 s | 22.8 s |
+  | Change of velocity per frame (RMS), arm / commanded | 0.33 / 0.96 mm | 0.48 / 1.08 mm | 0.84 / 0.99 mm |
+
+  - **The gains were in force, with the raised caps:** the gap shrank by the stiffness ratio
+    again; clamped at the default caps it would have stayed at F14's 1.2 cm and 3.1°. The pull
+    stayed at about 12 N and 3.1 Nm, a third run with the same constant load (F14). The error clip
+    (1 cm, 4.6° per axis, gripper frame) was never reached, so the pull was never limited and the
+    target never ran away: the largest gap was 1.1 cm and 3.4°, far from the 5 cm / 15° warning.
+  - **Asked and achieved now agree:** over the chunks the target turned +15° about the tilt
+    axis and the arm +19°; the difference is the gap at the start and end, now a few degrees. The
+    camera tilted +23° from start to end (demos: 27° by the grasp).
+  - **Fastest of the three:** the policy commanded 4.3 cm/s and the arm kept up (4.2 cm/s); it
+    sent close at 22.8 s. One episode each, so the speed order is not established.
+  - **The arm now passes on almost all of the policy's jitter (position 85%), and that jitter sits
+    at the chunk joins.** The commanded velocity changes most at the step from one chunk to the
+    next (1.2–1.9 mm against about 0.7 mm inside a chunk), and the arm's one frame later (1.7 mm
+    against about 0.6 mm; with D24 0.8 against 0.4). Eight steps per chunk at 20 Hz is the
+    2.5 Hz peak seen in every run's spectrum. Each new chunk starts at a slightly different speed
+    than the last one ended, and a stiff arm follows that step. Rotation shows a little more fast
+    motion than before (71% of its frame-to-frame change above 4 Hz, against 56–58%) and a slight
+    alternating sign (lag-1 correlation −0.18). The recording is at 20 Hz, so it cannot show an
+    oscillation above 10 Hz; buzzing would be heard rather than seen in this data. Smoothing the
+    joins is P14.
 
 ## 7. Files
 
@@ -663,7 +698,8 @@ Not implemented; waiting for a decision.
 | P7 | UMI `eval_real.py`: divide the gripper observation by `max_gripper_width` (F1) | F1 |
 | P8 | Done (D15): masked training data (FastUMI zarr masked before conversion; teleop-umi converter), live mask at deploy with a switch (`GRIPPER_MASK`, default on). The masked teapot zarr was converted and uploaded on 2026-12-14 as `IanHHH698/pick_teapot_v1_combined_mask_umi_to_lerobot` (checked: the mask area is black), the default of `docker_train_umi_dp.sh`. Its upload stopped before LeRobot's `v3.0` tag, which `lerobot-train` requires. Fixed the same day: FastUMI's new `push_lerobot_to_hub.py` (now the upload step of `convert_zarr_to_lerobot.sh`) added the card and the tag and checked every file at the tag; see `ZARR_TO_LEROBOT.md` §9 | F2 |
 | P9 | Inference time: if a prediction does not fit in one 50 ms step, the arm pauses every 8 steps and the rollout runs slower than the demonstrations. Options: fewer DDIM steps (`NUM_INFERENCE_STEPS`), skip the actions already in the past as UMI does, or predict in the background. First run: a prediction takes 43.5 ms, and the late-frame warnings are 0–6 ms. The skipping is covered by D22 | §9 Latency |
-| P10 | Tune the UMI env's controller gains on the robot. History: not needed after the first run (F8); after F9, D23 was tried first; F10 explains the lag. Now: option A is D24; one run tracked closer (gap 1.2 cm and 3.1° instead of 1.9 cm and 6.4°), and the rest of the gap is mostly a constant load of about 11 N and 3.3 Nm, not delay (F14). Compare each run with the F13 measures (lag, lead, tilt asked → achieved, time to close), same action offset, one gains change at a time. B, crisp's clipped approach, is D25 (being tested). Next: check the end-effector centre of mass on the robot (the mass already looks like it includes the camera); measure small step and ramp targets (1–5°, 2–10 mm). New gain files: copy `umi_cartesian_impedance.yaml` under a new name (D24, F11) | §9 Arm motion, F10, D24 |
+| P10 | Tune the UMI env's controller gains on the robot. History: not needed after the first run (F8); after F9, D23 was tried first; F10 explains the lag. Now: option A is D24; one run tracked closer (gap 1.2 cm and 3.1° instead of 1.9 cm and 6.4°), and the rest of the gap is mostly a constant load of about 11 N and 3.3 Nm, not delay (F14). Compare each run with the F13 measures (lag, lead, tilt asked → achieved, time to close), same action offset, one gains change at a time. B, crisp's clipped approach, is D25: gap 0.5 cm and 1.8°, lag 0.1 s, the clip never reached, more jitter from the chunk joins (F15). Next: check the end-effector centre of mass on the robot (the mass already looks like it includes the camera); measure small step and ramp targets (1–5°, 2–10 mm). New gain files: copy `umi_cartesian_impedance.yaml` under a new name (D24, F11) | §9 Arm motion, F10, D24 |
 | P11 | Done (D21): `deploy_vla.py` `on_end` opens the gripper with a command that stays in force | F7 |
 | P12 | Port UMI's `-m`: show the first frame of a training episode over the live image, to set up the scene | §4 `-m` |
 | P13 | Choose the action offset online instead of a fixed 7, e.g. from the measured prediction time and the arm's lag (target − measured pose), or so that the first target is a set distance ahead of the arm. Next, after D22 is tested on the robot (user, 2026-12-17). With D23 the offset only selects which part of each chunk runs; 7 and 0 both work (F13) | D22, F8 |
+| P14 | Smooth the joins between chunks. Each chunk starts at a slightly different speed than the last ended; with stiff gains (D25) the arm follows that step, most of its remaining jitter (F15). Options: blend the old and the new chunk over the first few steps (e.g. a linear crossfade of the per-step changes); average the overlapping predictions (temporal ensembling, as ACT); or low-pass the target in the controller (`filter.target_pose`, now 0.1 per 1 kHz tick, so about 1 ms; 0.98 would be about 50 ms, which also adds that much lag). That key is not in crisp's default file, so a teleop env would not set it back (F11). UMI's `eval_real.py` does none of these; its controller interpolates the waypoints at 1 kHz. Only if the jitter matters on the robot (noise, wear, grasp precision) | F15, D23, D25 |
