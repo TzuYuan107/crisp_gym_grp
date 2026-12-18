@@ -12,7 +12,8 @@ robot as per-step changes added to the last target, as for crisp teleop policies
 controller follows small targets poorly: F10. With D23 the arm reached the cup and the policy sent
 close, but the gripper did not close. This was a low-level control problem, not the policy: the
 gripper adapter's 0.07 m "open" threshold is above the 0.0653 m the hand reads when open. With the
-threshold at 0.062 m the gripper closes on the robot (F12, 2026-12-18).
+threshold at 0.062 m the gripper closes on the robot (F12, 2026-12-18). With both, the arm tilts
+and grasps the cup with action offset 0 and 7 (F13).
 
 Contents: [1. Three pipelines](#1-three-pipelines) ·
 [2. Gripper](#2-gripper-continuous-in-training-binary-on-the-robot) ·
@@ -426,6 +427,28 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
   every cycle and recomputes stiffness and damping, so no parameter is read-only and no relaunch is
   needed. The parameters stay set on the controller until it is relaunched, including for a later
   teleop session.
+- **F13: D23 on the robot: the arm tilts and grasps the cup with offset 0 and 7 (2026-12-18).**
+  One episode each (`eval_dp_umilerobot_action_offset_0_fixed_rotation`, `..._7_fixed_rotation`),
+  compared with the two F9 runs. The target is rebuilt by adding the recorded per-step actions to
+  the first measured pose.
+
+  | | F9, offset 7 | F9, offset 5 | D23, offset 0 | D23, offset 7 |
+  |---|---|---|---|---|
+  | Policy sends close (the hand closes since the adapter fix, F12) | never | never | 24.8 s | 23.6 s |
+  | Tilt asked → achieved (sum over chunks) | +98° → −15° | +51° → −10° | +26° → +19° | +30° → +28° |
+  | Per-chunk correlation, asked vs achieved (3 axes) | 0.5 / 0.3 / 0.6 | 0.6 / 0.4 / 0.4 | 1.0 / 0.7 / 0.9 | 0.9 / 0.8 / 0.9 |
+  | Target ahead of the arm (median, max) | 1.3 cm, 2.9 cm; 1.9°, 5.0° | 0.9 cm, 3.3 cm; 1.5°, 4.2° | 1.9 cm, 4.1 cm; 6.4°, 9.6° | 1.9 cm, 3.6 cm; 5.4°, 8.0° |
+  | Arm behind the target (best-aligning shift) | 0.25 s | 0.25 s | 0.35 s | 0.35 s |
+  | TCP speed | 4.1 cm/s | 4.6 cm/s | 3.4 cm/s | 3.6 cm/s |
+
+  The controller is as slow as before: the arm still runs about 0.35 s behind its target. With
+  D23 the target builds a lead of about 2 cm and 6° (12 N and 3 Nm with our gains), and it was
+  never more than one chunk with D22 (1–1.5 cm, 2°, 1 Nm). That lead is what overcomes friction
+  and damping (F10), so the arm now makes what the policy asks for. The policy no longer has to
+  over-ask: it asked for about +30° of tilt in total, close to the demos' 27° by the grasp. The
+  gap stayed below the 5 cm / 15° warning. Offset 7 was a little faster and closer on tilt; it
+  executes each chunk's plan 7 steps later, which may offset part of the 0.35 s lag. One episode
+  each, so this difference is not established.
 - **F12: The gripper adapter ignored the close command (2026-12-18; low-level control, fixed in
   the adapter, works on the robot).** A low-level control problem: the policy and crisp_gym sent
   the close command, and the ROS 2 gripper adapter between crisp_py and the Franka Hand
@@ -583,4 +606,4 @@ Not implemented; waiting for a decision.
 | P10 | A UMI-specific impedance file for `umi_gopro_panda.yaml`, only if the arm lags or jerks. The gains of the two controllers are not directly comparable, so tune on the robot. First run: both arms respond similarly to small offsets (F8), so it is not needed for now. F9: the arm did not follow small rotations; D23 is tried first. Candidates from F10: check the end-effector centre of mass on the robot (the mass already looks like it includes the camera); then measure small step and ramp targets (1–5°, 2–10 mm) with lower `d_rot` (toward Polymetis' 2), higher `k_rot`, or crisp's clipped configuration. Test files go in `crisp_gym/config/control/` under a new name, referenced from `umi_gopro_panda.yaml` (F11) | §9 Arm motion, F10 |
 | P11 | Done (D21): `deploy_vla.py` `on_end` opens the gripper with a command that stays in force | F7 |
 | P12 | Port UMI's `-m`: show the first frame of a training episode over the live image, to set up the scene | §4 `-m` |
-| P13 | Choose the action offset online instead of a fixed 7, e.g. from the measured prediction time and the arm's lag (target − measured pose), or so that the first target is a set distance ahead of the arm. Next, after D22 is tested on the robot (user, 2026-12-17). With D23 the offset only selects which part of each chunk runs; compare 7 and 0 first | D22, F8 |
+| P13 | Choose the action offset online instead of a fixed 7, e.g. from the measured prediction time and the arm's lag (target − measured pose), or so that the first target is a set distance ahead of the arm. Next, after D22 is tested on the robot (user, 2026-12-17). With D23 the offset only selects which part of each chunk runs; 7 and 0 both work (F13) | D22, F8 |
