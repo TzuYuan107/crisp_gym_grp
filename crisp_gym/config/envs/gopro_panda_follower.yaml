@@ -13,7 +13,7 @@ joint_control_param_config: null
      
 robot_config:
   robot_type: "panda"
-  time_to_home: 10.0
+  time_to_home: 6.0
   publish_frequency: 50.0
   home_config:
     - 1.7285

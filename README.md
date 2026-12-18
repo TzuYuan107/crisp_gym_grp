@@ -498,9 +498,13 @@ pixi run -e jazzy-lerobot bash crisp_gym/scripts/convert_teleop_umi.sh
 - The policy's gripper value is 0 = open, 1 = closed, as in teleop. At deploy, UMI's trend-aware
   gripper logic (`eval_real.py -gb -gtao`) turns the continuous prediction into open/close
   commands. Thresholds are in `crisp_gym/config/policy/umi/umi_config.yaml`.
-- Actions are absolute end-effector poses, so the env needs `use_relative_actions: false` and
-  `orientation_representation: angle_axis` (`umi_gopro_panda.yaml`). The policy checks this at
-  start-up.
+- The policy predicts poses relative to the gripper. The deploy sends them as per-step changes
+  that the env adds to its last target, as for teleop-trained policies (`use_relative_actions:
+  true` in `umi_gopro_panda.yaml`, which also uses the teleop follower's gains and 6 s homing).
+  With `false` it sends absolute poses built on the measured pose at each prediction, as UMI's
+  `eval_real.py`; with that, the arm did not follow small rotations and missed the cup. The env
+  needs `orientation_representation: angle_axis`; the policy checks it at start-up and logs a
+  warning when the target gets more than 5 cm or 15° from the arm.
 - Gripper mask, as in UMI: train on masked images (FastUMI: mask the zarr with UMI's
   `scripts/mask_and_reencode_fastumi_zarr.py`, then convert it; teleop-umi: the converter masks by
   default). The deploy masks live images the same way; set `GRIPPER_MASK=false` in
@@ -508,6 +512,11 @@ pixi run -e jazzy-lerobot bash crisp_gym/scripts/convert_teleop_umi.sh
 - Each episode starts at `HOME_CONFIG` in `deploy_umi.sh` (default `UMI_EVAL_20261216`, the
   `--home_joints` of the 2026-12-16 UMI eval; `UMI_EVAL` is the November one), with the gripper
   open: the policy opens it after homing (`open_gripper_on_reset` in `umi_config.yaml`).
+- Each predicted chunk holds the poses t+1 … t+15. The robot executes t+8 … t+15
+  (`ACTION_OFFSET_STEPS=7` in `deploy_umi.sh`, `action_offset_steps` in `umi_config.yaml`), as
+  UMI's `eval_real.py` does after its latency handling. With absolute targets, executing
+  t+1 … t+8 (`0`) kept them within a few mm of the arm, and it crawled. With the per-step changes,
+  the offset only selects which part of each chunk runs: compare 7 and 0.
 
 ## Acknowledgements
 

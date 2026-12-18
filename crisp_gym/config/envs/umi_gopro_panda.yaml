@@ -1,22 +1,28 @@
-# Panda follower for deploying FastUMI (handheld UMI) policies: GoPro on the gripper, absolute
+# Panda follower for deploying FastUMI (handheld UMI) policies: GoPro on the gripper,
 # end-effector targets. Used with the umi_lerobot_policy (crisp_gym/config/policy/umi_config.yaml)
 # and crisp_gym/scripts/deploy_umi.sh. See docs/umi-lerobot.md.
 #
 # Differences from gopro_panda_follower.yaml (teleop-umi recording):
 # - 20 Hz, the FastUMI dataset rate.
-# - orientation_representation angle_axis + use_relative_actions false: the policy sends absolute
-#   poses [x, y, z, rx, ry, rz, gripper] in the robot base frame.
+# - orientation_representation angle_axis: the UMI wrapper writes rotations as axis-angle.
 # - The camera is named "front" and resized/cropped to 224x224 like the FastUMI images
 #   (center square crop of the 1920x1080 frame, INTER_AREA resize).
 # - Home pose from the UMI eval of 2026-12-16 (eval_real.sh --home_joints,
 #   HomeConfig.UMI_EVAL_20261216). deploy_vla.py homes to the HomeConfig that deploy_umi.sh
 #   names (HOME_CONFIG); this copy is used only by code that homes without one. Keep both equal.
+#
+# Same as gopro_panda_follower.yaml / the crisp teleop setup (D23): the controller gains, homing
+# time (6 s) and use_relative_actions true. The policy predicts poses relative to the gripper; the
+# UMI wrapper turns them into per-step changes [dx, dy, dz, drx, dry, drz, gripper] in the robot
+# base frame, and the env adds each one to its last target, as for teleop-trained policies.
+# use_relative_actions: false sends absolute poses built on the measured pose at each prediction
+# instead (UMI eval_real.py behaviour).
 control_frequency: 20.0
 # Continuous mode records the measured width [m] as observation.state.gripper; the gripper is
 # still driven open/closed (action >= 0.5 closes).
 gripper_mode: "absolute_continuous"
 orientation_representation: "angle_axis"
-use_relative_actions: false
+use_relative_actions: true
 max_episode_steps: 1000
 
 observations_to_include_to_state:
@@ -29,7 +35,7 @@ joint_control_param_config: null
 
 robot_config:
   robot_type: "panda"
-  time_to_home: 10.0
+  time_to_home: 6.0
   publish_frequency: 50.0
   home_config:
     - 1.6669

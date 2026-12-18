@@ -11,9 +11,12 @@ function at the recording rate, it observes the robot, steps the env and returns
   only runs :class:`crisp_gym.umi.inference.UmiPolicyRunner` on a ready observation window.
 - The pose comes from ``env.robot.end_effector_pose`` (a rotation, not the env's axis-angle
   observation, whose sign "flip" is not a valid rotation change far from 180 degrees).
-- The action is an absolute end-effector pose, so the env must use
-  ``use_relative_actions: false`` and ``orientation_representation: angle_axis``
-  (``crisp_gym/config/envs/umi_gopro_panda.yaml``).
+- The env must use ``orientation_representation: angle_axis``
+  (``crisp_gym/config/envs/umi_gopro_panda.yaml``). Its ``use_relative_actions`` chooses how the
+  predicted chunk reaches the robot: true (the YAML's default) sends the per-step changes, which
+  the env adds to its last target as for crisp teleop policies; false sends absolute poses built
+  on the measured pose at each prediction, as UMI's ``eval_real.py`` (docs/umi-lerobot.md, D23).
+  A warning is logged when the target gets far from the arm.
 - The gripper prediction goes through UMI's state machine (``-gb -gtao``) and becomes the crisp
   command 1.0 = close / 0.0 = open.
 - Live images get UMI's gripper mask unless ``gripper_mask`` is false (like ``-ngm``). It is a
@@ -38,7 +41,7 @@ import numpy as np
 from typing_extensions import override
 
 from crisp_gym.policy.policy import Action, Observation, Policy, register_policy
-from crisp_gym.umi.deploy import UmiDeployAdapter, UmiDeployConfig
+from crisp_gym.umi.deploy import DEFAULT_ACTION_OFFSET_STEPS, UmiDeployAdapter, UmiDeployConfig
 from crisp_gym.umi.gripper import GripperCommand, GripperLogicConfig
 from crisp_gym.umi.inference import parse_override
 from crisp_gym.util.gripper_command import open_gripper
@@ -84,8 +87,6 @@ def check_env_for_umi(
     ctrl_type = _enum_value(getattr(env, "ctrl_type", "cartesian"))
     if str(ctrl_type).lower() != "cartesian":
         errors.append(f"needs cartesian control, the env uses '{ctrl_type}' (drop --joint-control)")
-    if config.use_relative_actions:
-        errors.append("set use_relative_actions: false (the policy sends absolute poses)")
     if _enum_value(config.orientation_representation) != "angle_axis":
         errors.append("set orientation_representation: angle_axis (actions are axis-angle)")
     if _enum_value(config.gripper_mode) not in ("absolute_binary", "absolute_continuous"):
@@ -162,15 +163,24 @@ def open_gripper_and_wait(
         sleep(poll_s)
 
 
-def split_wrapper_overrides(overrides: dict | None, gripper_mask: bool) -> tuple[dict, bool]:
-    """Take ``gripper_mask`` out of the ``--policy.`` overrides (the rest is checkpoint config).
+def split_wrapper_overrides(
+    overrides: dict | None,
+    gripper_mask: bool,
+    action_offset_steps: int = DEFAULT_ACTION_OFFSET_STEPS,
+) -> tuple[dict, bool, int]:
+    """Take the wrapper's own settings out of the ``--policy.`` overrides.
+
+    ``gripper_mask`` and ``action_offset_steps`` belong to this wrapper; the rest is checkpoint
+    config (e.g. ``num_inference_steps``).
 
     Args:
         overrides: ``--policy.key=value`` pairs of the deploy script (values may be strings).
         gripper_mask: The value from the policy YAML.
+        action_offset_steps: The value from the policy YAML.
 
     Returns:
-        The overrides for the checkpoint's policy config, and the gripper mask setting to use.
+        The overrides for the checkpoint's policy config, and the gripper mask and action offset
+        settings to use.
     """
     remaining = dict(overrides or {})
     if "gripper_mask" in remaining:
@@ -178,7 +188,49 @@ def split_wrapper_overrides(overrides: dict | None, gripper_mask: bool) -> tuple
         if not isinstance(value, bool):
             raise ValueError(f"--policy.gripper_mask must be true or false, got {value!r}")
         gripper_mask = value
-    return remaining, bool(gripper_mask)
+    if "action_offset_steps" in remaining:
+        value = parse_override(remaining.pop("action_offset_steps"))
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"--policy.action_offset_steps must be an integer >= 0, got {value!r}")
+        action_offset_steps = value
+    return remaining, bool(gripper_mask), int(action_offset_steps)
+
+
+def executed_window_warning(
+    action_offset_steps: int, steps_per_inference: int, n_action_steps: int
+) -> str | None:
+    """Warning text if the executed window does not fit in the predicted chunk, else None.
+
+    Args:
+        action_offset_steps: Predicted steps skipped before the executed ones.
+        steps_per_inference: Actions executed per prediction.
+        n_action_steps: Actions the policy predicts per chunk.
+
+    Returns:
+        The warning text, or None when ``action_offset_steps + steps_per_inference`` fits.
+    """
+    if action_offset_steps + steps_per_inference <= n_action_steps:
+        return None
+    start = min(action_offset_steps, n_action_steps - 1)
+    stop = min(start + steps_per_inference, n_action_steps)
+    return (
+        f"action_offset_steps={action_offset_steps} + steps_per_inference={steps_per_inference} "
+        f"exceeds the {n_action_steps} predicted actions; executing chunk steps "
+        f"{start}..{stop - 1} ({stop - start} actions) per prediction."
+    )
+
+
+def action_mode_text(relative_actions: bool) -> str:
+    """One line for the log: how the predicted targets reach the robot."""
+    if relative_actions:
+        return (
+            "per-step changes added to the env's last target (use_relative_actions: true, "
+            "as crisp teleop policies, D23)"
+        )
+    return (
+        "absolute poses from the measured pose at each prediction (use_relative_actions: false, "
+        "as UMI's eval_real.py)"
+    )
 
 
 @register_policy("umi_lerobot_policy")
@@ -191,6 +243,7 @@ class UmiLerobotPolicy(Policy):
         env: ManipulatorBaseEnv,
         overrides: dict | None = None,
         steps_per_inference: int = 8,
+        action_offset_steps: int = DEFAULT_ACTION_OFFSET_STEPS,
         ee_to_tcp_xyz: list[float] | None = None,
         ee_to_tcp_rpy_deg: list[float] | None = None,
         gripper: dict | None = None,
@@ -204,11 +257,14 @@ class UmiLerobotPolicy(Policy):
 
         Args:
             pretrained_path: ``pretrained_model`` directory of a ``crisp_gym.umi.train`` run.
-            env: Cartesian crisp_gym env with absolute angle-axis actions.
+            env: Cartesian crisp_gym env with angle-axis actions. Its ``use_relative_actions``
+                chooses per-step changes (true, as crisp teleop policies) or absolute poses.
             overrides: Policy config overrides (``--policy.key=value`` of the deploy script),
-                e.g. ``num_inference_steps``. ``gripper_mask`` is taken out and overrides the
-                argument below.
+                e.g. ``num_inference_steps``. ``gripper_mask`` and ``action_offset_steps`` are
+                taken out and override the arguments below.
             steps_per_inference: Actions executed per prediction (UMI ``-si``).
+            action_offset_steps: Predicted steps skipped before the executed ones; 7 executes
+                the poses t+8 .. t+15 of each chunk, like UMI's ``eval_real.py`` (D22).
             ee_to_tcp_xyz: End-effector -> UMI TCP translation [m]; default (0, 0, 0.09).
             ee_to_tcp_rpy_deg: End-effector -> UMI TCP rotation (xyz Euler, degrees).
             gripper: Fields of :class:`crisp_gym.umi.gripper.GripperLogicConfig`.
@@ -222,7 +278,9 @@ class UmiLerobotPolicy(Policy):
             device: Inference device (default: CUDA if available).
             warmup_runs: Dummy predictions after loading, so the first real one is not slow.
         """
-        overrides, gripper_mask = split_wrapper_overrides(overrides, gripper_mask)
+        overrides, gripper_mask, action_offset_steps = split_wrapper_overrides(
+            overrides, gripper_mask, action_offset_steps
+        )
         self.env = env
         context = mp.get_context("spawn")
         self.parent_conn, child_conn = context.Pipe()
@@ -251,9 +309,12 @@ class UmiLerobotPolicy(Policy):
             self.shutdown()
             raise ValueError("Env config can not run a UMI policy:\n- " + "\n- ".join(errors))
 
+        relative_actions = bool(env.config.use_relative_actions)
         deploy_config = UmiDeployConfig(
             n_obs_steps=info["n_obs_steps"],
             steps_per_inference=steps_per_inference,
+            action_offset_steps=action_offset_steps,
+            relative_actions=relative_actions,
             gripper=GripperLogicConfig(**(gripper or {})),
             gripper_mask=gripper_mask,
         )
@@ -261,17 +322,16 @@ class UmiLerobotPolicy(Policy):
             deploy_config.ee_to_tcp_xyz = tuple(ee_to_tcp_xyz)
         if ee_to_tcp_rpy_deg is not None:
             deploy_config.ee_to_tcp_rpy_deg = tuple(ee_to_tcp_rpy_deg)
-        if steps_per_inference > info["n_action_steps"]:
-            logger.warning(
-                "[UMI] steps_per_inference=%d exceeds the %d predicted actions; executing %d.",
-                steps_per_inference,
-                info["n_action_steps"],
-                info["n_action_steps"],
-            )
+        message = executed_window_warning(
+            action_offset_steps, steps_per_inference, info["n_action_steps"]
+        )
+        if message is not None:
+            logger.warning("[UMI] %s", message)
         self.adapter = UmiDeployAdapter(deploy_config)
         self.open_gripper_on_reset = bool(open_gripper_on_reset)
         self.image_keys = list(info["image_shapes"])
         logger.info("[UMI] Deploy config: %s", deploy_config)
+        logger.info("[UMI] Actions: %s", action_mode_text(relative_actions))
 
     def _wait_until_ready(self) -> dict:
         """Block until the worker has loaded the policy; raise if it failed."""
@@ -315,9 +375,20 @@ class UmiLerobotPolicy(Policy):
                 self.env.step(action, block=False)
             except Exception as e:
                 logger.exception(f"Error during environment step: {e}")
+            self._check_target_gap(ee_pose)
             return obs_raw, action
 
         return _fn
+
+    def _check_target_gap(self, ee_pose: np.ndarray) -> None:
+        """Warn when the env's target gets far from the measured pose (log, never raise)."""
+        try:
+            target = ee_pose_matrix(self.env.robot.target_pose)
+        except Exception:  # no target yet
+            return
+        message = self.adapter.gap_monitor.check(target, ee_pose)
+        if message is not None:
+            logger.warning("[UMI] %s", message)
 
     @override
     def reset(self) -> None:

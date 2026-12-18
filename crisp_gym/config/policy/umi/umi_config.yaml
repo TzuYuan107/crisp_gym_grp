@@ -8,6 +8,15 @@ name: "umi_lerobot_policy"
 # Actions executed per prediction (UMI eval_real.py -si 8).
 steps_per_inference: 8
 
+# Predicted steps skipped before the executed ones (docs/umi-lerobot.md, D22). Each chunk holds
+# the poses t+1 .. t+15; 7 executes t+8 .. t+15. That is the window UMI's eval_real.py reaches:
+# its observation is ~0.2 s old when the chunk arrives (steps already in the past are dropped),
+# and the rest is sent robot_action_latency (0.2 s) early. 0 = execute t+1 .. t+8, which kept the
+# targets within a few mm of the arm and left it crawling (2026-12-17).
+# action_offset_steps + steps_per_inference should be <= 15. deploy_umi.sh sets it with
+# ACTION_OFFSET_STEPS.
+action_offset_steps: 7
+
 # Robot end-effector (crisp: panda_hand_tcp) -> UMI TCP. UMI's TCP is 0.1934 m from the flange,
 # panda_hand_tcp is 0.1034 m, both with the same -45 deg yaw, so the offset is 0.09 m along z.
 # Re-measure if the fingertips on the robot differ from the FastUMI gripper.

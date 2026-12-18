@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1290" height="384" viewBox="0 0 1290 384"><style>.axis{stroke:#5b6478;stroke-width:1.2}.inf{stroke:#9aa3b8;stroke-width:1.2;stroke-dasharray:4 4}.rel{stroke:#2f6fd6;stroke-width:2;stroke-dasharray:6 4}.faint{opacity:.4}.dlt{stroke:#c98a00;stroke-width:2.5}.mb{fill:#2f6fd6}.my{fill:#c98a00}.tg{fill:#d9432f;stroke:#ffffff;stroke-width:1.5}.obs{fill:#0f8a8f;stroke:#ffffff;stroke-width:1.5}.armline{fill:none;stroke:#0f8a8f;stroke-width:3}.gapline{stroke:#1f2430;stroke-width:1.5;stroke-dasharray:3 3}.note2{fill:#1f2430;font-size:13px;font-family:Helvetica,Arial,sans-serif}.ny{fill:#c98a00;font-size:13px;font-weight:700;font-family:Helvetica,Arial,sans-serif}.ax{fill:#5b6478;font-size:13px;font-family:Helvetica,Arial,sans-serif}.la{fill:#0f8a8f;font-size:13px;font-weight:700;font-family:Helvetica,Arial,sans-serif}.title{fill:#1f2430;font-size:15px;font-weight:700;font-family:Helvetica,Arial,sans-serif}.sub{fill:#5b6478;font-size:13px;font-family:Helvetica,Arial,sans-serif}.leg{fill:#1f2430;font-size:13px;font-family:Helvetica,Arial,sans-serif}</style><rect width="1290" height="384" fill="#ffffff"/><text class="title" x="12" y="18">UMI Fig. 6 case: the arm reaches</text><text class="title" x="12" y="37">every target, so both are the same</text><g transform="translate(0,48)">
+<defs>
+<marker id="ab-ideal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="mb"/></marker>
+<marker id="ay-ideal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="my"/></marker>
+</defs>
+<line class="axis" x1="40" y1="250.95890410958904" x2="402" y2="250.95890410958904"/>
+<line class="axis" x1="40" y1="250.95890410958904" x2="40" y2="32"/>
+<text class="ax" x="34" y="12" text-anchor="start">pose</text>
+<line class="axis" x1="40.0" y1="250.95890410958904" x2="40.0" y2="255.95890410958904"/>
+<text class="ax" x="40.0" y="270.95890410958907" text-anchor="middle">0</text>
+<line class="axis" x1="85.25" y1="250.95890410958904" x2="85.25" y2="255.95890410958904"/>
+<text class="ax" x="85.25" y="270.95890410958907" text-anchor="middle">1</text>
+<line class="axis" x1="130.5" y1="250.95890410958904" x2="130.5" y2="255.95890410958904"/>
+<text class="ax" x="130.5" y="270.95890410958907" text-anchor="middle">2</text>
+<line class="axis" x1="175.75" y1="250.95890410958904" x2="175.75" y2="255.95890410958904"/>
+<text class="ax" x="175.75" y="270.95890410958907" text-anchor="middle">3</text>
+<line class="axis" x1="221.0" y1="250.95890410958904" x2="221.0" y2="255.95890410958904"/>
+<text class="ax" x="221.0" y="270.95890410958907" text-anchor="middle">4</text>
+<line class="axis" x1="266.25" y1="250.95890410958904" x2="266.25" y2="255.95890410958904"/>
+<text class="ax" x="266.25" y="270.95890410958907" text-anchor="middle">5</text>
+<line class="axis" x1="311.5" y1="250.95890410958904" x2="311.5" y2="255.95890410958904"/>
+<text class="ax" x="311.5" y="270.95890410958907" text-anchor="middle">6</text>
+<line class="axis" x1="356.75" y1="250.95890410958904" x2="356.75" y2="255.95890410958904"/>
+<text class="ax" x="356.75" y="270.95890410958907" text-anchor="middle">7</text>
+<line class="axis" x1="402.0" y1="250.95890410958904" x2="402.0" y2="255.95890410958904"/>
+<text class="ax" x="402.0" y="270.95890410958907" text-anchor="middle">8</text>
+<text class="ax" x="402" y="296" text-anchor="end">time step</text>
+<line class="inf" x1="40.0" y1="34" x2="40.0" y2="250.95890410958904"/>
+<line class="inf" x1="221.0" y1="34" x2="221.0" y2="250.95890410958904"/>
+<text class="ax" x="46.0" y="30" text-anchor="start">inference t=0</text>
+<text class="ax" x="221.0" y="30" text-anchor="middle">inference t=4</text>
+<polyline class="armline" points="40.0,251.0 85.2,208.8 130.5,193.7 175.8,184.7 221.0,154.5 266.2,112.3 311.5,97.3 356.8,88.2 402.0,58.1"/>
+<line class="rel" x1="40.0" y1="251.0" x2="80.9" y2="212.9" marker-end="url(#ab-ideal)"/>
+<line class="rel" x1="40.0" y1="251.0" x2="125.4" y2="196.9" marker-end="url(#ab-ideal)"/>
+<line class="rel" x1="40.0" y1="251.0" x2="170.4" y2="187.3" marker-end="url(#ab-ideal)"/>
+<line class="rel" x1="40.0" y1="251.0" x2="215.7" y2="157.3" marker-end="url(#ab-ideal)"/>
+<line class="rel" x1="221.0" y1="154.5" x2="261.9" y2="116.4" marker-end="url(#ab-ideal)"/>
+<line class="rel" x1="221.0" y1="154.5" x2="306.4" y2="100.5" marker-end="url(#ab-ideal)"/>
+<line class="rel" x1="221.0" y1="154.5" x2="351.4" y2="90.9" marker-end="url(#ab-ideal)"/>
+<line class="rel" x1="221.0" y1="154.5" x2="396.7" y2="60.9" marker-end="url(#ab-ideal)"/>
+<circle class="tg" cx="85.2" cy="208.8" r="5"/>
+<circle class="tg" cx="130.5" cy="193.7" r="5"/>
+<circle class="tg" cx="175.8" cy="184.7" r="5"/>
+<circle class="tg" cx="221.0" cy="154.5" r="5"/>
+<circle class="tg" cx="266.2" cy="112.3" r="5"/>
+<circle class="tg" cx="311.5" cy="97.3" r="5"/>
+<circle class="tg" cx="356.8" cy="88.2" r="5"/>
+<circle class="tg" cx="402.0" cy="58.1" r="5"/>
+<circle class="obs" cx="40.0" cy="251.0" r="5"/>
+<circle class="obs" cx="221.0" cy="154.5" r="5"/>
+
+</g><text class="title" x="442" y="18">Before (D22, as UMI eval_real.py):</text><text class="title" x="442" y="37">each chunk restarts at the measured arm</text><g transform="translate(430,48)">
+<defs>
+<marker id="ab-before" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="mb"/></marker>
+<marker id="ay-before" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="my"/></marker>
+</defs>
+<line class="axis" x1="40" y1="250.95890410958904" x2="402" y2="250.95890410958904"/>
+<line class="axis" x1="40" y1="250.95890410958904" x2="40" y2="32"/>
+<text class="ax" x="34" y="12" text-anchor="start">pose</text>
+<line class="axis" x1="40.0" y1="250.95890410958904" x2="40.0" y2="255.95890410958904"/>
+<text class="ax" x="40.0" y="270.95890410958907" text-anchor="middle">0</text>
+<line class="axis" x1="85.25" y1="250.95890410958904" x2="85.25" y2="255.95890410958904"/>
+<text class="ax" x="85.25" y="270.95890410958907" text-anchor="middle">1</text>
+<line class="axis" x1="130.5" y1="250.95890410958904" x2="130.5" y2="255.95890410958904"/>
+<text class="ax" x="130.5" y="270.95890410958907" text-anchor="middle">2</text>
+<line class="axis" x1="175.75" y1="250.95890410958904" x2="175.75" y2="255.95890410958904"/>
+<text class="ax" x="175.75" y="270.95890410958907" text-anchor="middle">3</text>
+<line class="axis" x1="221.0" y1="250.95890410958904" x2="221.0" y2="255.95890410958904"/>
+<text class="ax" x="221.0" y="270.95890410958907" text-anchor="middle">4</text>
+<line class="axis" x1="266.25" y1="250.95890410958904" x2="266.25" y2="255.95890410958904"/>
+<text class="ax" x="266.25" y="270.95890410958907" text-anchor="middle">5</text>
+<line class="axis" x1="311.5" y1="250.95890410958904" x2="311.5" y2="255.95890410958904"/>
+<text class="ax" x="311.5" y="270.95890410958907" text-anchor="middle">6</text>
+<line class="axis" x1="356.75" y1="250.95890410958904" x2="356.75" y2="255.95890410958904"/>
+<text class="ax" x="356.75" y="270.95890410958907" text-anchor="middle">7</text>
+<line class="axis" x1="402.0" y1="250.95890410958904" x2="402.0" y2="255.95890410958904"/>
+<text class="ax" x="402.0" y="270.95890410958907" text-anchor="middle">8</text>
+<text class="ax" x="402" y="296" text-anchor="end">time step</text>
+<line class="inf" x1="40.0" y1="34" x2="40.0" y2="250.95890410958904"/>
+<line class="inf" x1="221.0" y1="34" x2="221.0" y2="250.95890410958904"/>
+<text class="ax" x="46.0" y="30" text-anchor="start">inference t=0</text>
+<text class="ax" x="221.0" y="30" text-anchor="middle">inference t=4</text>
+<polyline class="armline" points="40.0,251.0 85.2,251.0 130.5,251.0 175.8,251.0 221.0,238.9 266.2,238.9 311.5,238.9 356.8,238.9 402.0,226.8"/>
+<line class="rel" x1="40.0" y1="251.0" x2="80.9" y2="212.9" marker-end="url(#ab-before)"/>
+<line class="rel" x1="40.0" y1="251.0" x2="125.4" y2="196.9" marker-end="url(#ab-before)"/>
+<line class="rel" x1="40.0" y1="251.0" x2="170.4" y2="187.3" marker-end="url(#ab-before)"/>
+<line class="rel" x1="40.0" y1="251.0" x2="215.7" y2="157.3" marker-end="url(#ab-before)"/>
+<line class="rel" x1="221.0" y1="238.9" x2="261.9" y2="200.8" marker-end="url(#ab-before)"/>
+<line class="rel" x1="221.0" y1="238.9" x2="306.4" y2="184.9" marker-end="url(#ab-before)"/>
+<line class="rel" x1="221.0" y1="238.9" x2="351.4" y2="175.2" marker-end="url(#ab-before)"/>
+<line class="rel" x1="221.0" y1="238.9" x2="396.7" y2="145.3" marker-end="url(#ab-before)"/>
+<line class="gapline" x1="231.0" y1="154.52054794520546" x2="231.0" y2="232.9041095890411"/>
+<text class="note2" x="237.0" y="159.52054794520546">dropped</text>
+<circle class="tg" cx="85.2" cy="208.8" r="5"/>
+<circle class="tg" cx="130.5" cy="193.7" r="5"/>
+<circle class="tg" cx="175.8" cy="184.7" r="5"/>
+<circle class="tg" cx="221.0" cy="154.5" r="5"/>
+<circle class="tg" cx="266.2" cy="196.7" r="5"/>
+<circle class="tg" cx="311.5" cy="181.6" r="5"/>
+<circle class="tg" cx="356.8" cy="172.6" r="5"/>
+<circle class="tg" cx="402.0" cy="142.5" r="5"/>
+<circle class="obs" cx="40.0" cy="251.0" r="5"/>
+<circle class="obs" cx="221.0" cy="238.9" r="5"/>
+<text class="la" x="107.875" y="242.95890410958904" text-anchor="middle">arm</text>
+</g><text class="title" x="872" y="18">After (D23, as crisp teleop): the</text><text class="title" x="872" y="37">chunk's steps continue from the last target</text><g transform="translate(860,48)">
+<defs>
+<marker id="ab-after" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="mb"/></marker>
+<marker id="ay-after" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="my"/></marker>
+</defs>
+<line class="axis" x1="40" y1="250.95890410958904" x2="402" y2="250.95890410958904"/>
+<line class="axis" x1="40" y1="250.95890410958904" x2="40" y2="32"/>
+<text class="ax" x="34" y="12" text-anchor="start">pose</text>
+<line class="axis" x1="40.0" y1="250.95890410958904" x2="40.0" y2="255.95890410958904"/>
+<text class="ax" x="40.0" y="270.95890410958907" text-anchor="middle">0</text>
+<line class="axis" x1="85.25" y1="250.95890410958904" x2="85.25" y2="255.95890410958904"/>
+<text class="ax" x="85.25" y="270.95890410958907" text-anchor="middle">1</text>
+<line class="axis" x1="130.5" y1="250.95890410958904" x2="130.5" y2="255.95890410958904"/>
+<text class="ax" x="130.5" y="270.95890410958907" text-anchor="middle">2</text>
+<line class="axis" x1="175.75" y1="250.95890410958904" x2="175.75" y2="255.95890410958904"/>
+<text class="ax" x="175.75" y="270.95890410958907" text-anchor="middle">3</text>
+<line class="axis" x1="221.0" y1="250.95890410958904" x2="221.0" y2="255.95890410958904"/>
+<text class="ax" x="221.0" y="270.95890410958907" text-anchor="middle">4</text>
+<line class="axis" x1="266.25" y1="250.95890410958904" x2="266.25" y2="255.95890410958904"/>
+<text class="ax" x="266.25" y="270.95890410958907" text-anchor="middle">5</text>
+<line class="axis" x1="311.5" y1="250.95890410958904" x2="311.5" y2="255.95890410958904"/>
+<text class="ax" x="311.5" y="270.95890410958907" text-anchor="middle">6</text>
+<line class="axis" x1="356.75" y1="250.95890410958904" x2="356.75" y2="255.95890410958904"/>
+<text class="ax" x="356.75" y="270.95890410958907" text-anchor="middle">7</text>
+<line class="axis" x1="402.0" y1="250.95890410958904" x2="402.0" y2="255.95890410958904"/>
+<text class="ax" x="402.0" y="270.95890410958907" text-anchor="middle">8</text>
+<text class="ax" x="402" y="296" text-anchor="end">time step</text>
+<line class="inf" x1="40.0" y1="34" x2="40.0" y2="250.95890410958904"/>
+<line class="inf" x1="221.0" y1="34" x2="221.0" y2="250.95890410958904"/>
+<text class="ax" x="46.0" y="30" text-anchor="start">inference t=0</text>
+<text class="ax" x="221.0" y="30" text-anchor="middle">inference t=4</text>
+<polyline class="armline" points="40.0,251.0 85.2,251.0 130.5,251.0 175.8,251.0 221.0,238.9 266.2,211.8 311.5,190.7 356.8,175.6 402.0,153.0"/>
+<line class="rel" x1="40.0" y1="251.0" x2="80.9" y2="212.9" marker-end="url(#ab-after)"/>
+<line class="rel" x1="40.0" y1="251.0" x2="125.4" y2="196.9" marker-end="url(#ab-after)"/>
+<line class="rel" x1="40.0" y1="251.0" x2="170.4" y2="187.3" marker-end="url(#ab-after)"/>
+<line class="rel" x1="40.0" y1="251.0" x2="215.7" y2="157.3" marker-end="url(#ab-after)"/>
+<line class="rel faint" x1="221.0" y1="238.9" x2="261.9" y2="200.8" marker-end="url(#ab-after)"/>
+<line class="rel faint" x1="221.0" y1="238.9" x2="306.4" y2="184.9" marker-end="url(#ab-after)"/>
+<line class="rel faint" x1="221.0" y1="238.9" x2="351.4" y2="175.2" marker-end="url(#ab-after)"/>
+<line class="rel faint" x1="221.0" y1="238.9" x2="396.7" y2="145.3" marker-end="url(#ab-after)"/>
+<line class="dlt" x1="221.0" y1="154.5" x2="261.9" y2="116.4" marker-end="url(#ay-after)"/>
+<line class="dlt" x1="266.2" y1="112.3" x2="305.8" y2="99.2" marker-end="url(#ay-after)"/>
+<line class="dlt" x1="311.5" y1="97.3" x2="350.9" y2="89.4" marker-end="url(#ay-after)"/>
+<line class="dlt" x1="356.8" y1="88.2" x2="397.0" y2="61.4" marker-end="url(#ay-after)"/>
+<text class="ny" x="301.5" y="89.26027397260275" text-anchor="end">same steps, from the last target</text>
+<circle class="tg" cx="85.2" cy="208.8" r="5"/>
+<circle class="tg" cx="130.5" cy="193.7" r="5"/>
+<circle class="tg" cx="175.8" cy="184.7" r="5"/>
+<circle class="tg" cx="221.0" cy="154.5" r="5"/>
+<circle class="tg" cx="266.2" cy="112.3" r="5"/>
+<circle class="tg" cx="311.5" cy="97.3" r="5"/>
+<circle class="tg" cx="356.8" cy="88.2" r="5"/>
+<circle class="tg" cx="402.0" cy="58.1" r="5"/>
+<circle class="obs" cx="40.0" cy="251.0" r="5"/>
+<circle class="obs" cx="221.0" cy="238.9" r="5"/>
+<text class="la" x="107.875" y="242.95890410958904" text-anchor="middle">arm</text>
+</g><line class="rel" x1="20" y1="366" x2="56" y2="366"/><text class="leg" x="64" y="370">policy chunk, relative to the measured pose at inference</text><line class="dlt" x1="450" y1="366" x2="486" y2="366"/><text class="leg" x="494" y="370">the same steps, chained from the last target</text><circle class="tg" cx="845" cy="366" r="6"/><text class="leg" x="857" y="370">target sent to the controller</text><line class="armline" x1="1065" y1="366" x2="1100" y2="366"/><text class="leg" x="1108" y="370">arm (measured)</text></svg>

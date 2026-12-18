@@ -6,7 +6,7 @@
 # Leave a value empty ("") to use the default from deploy_vla.py. See docs/umi-lerobot.md.
 
 # ============================ EDIT HERE ============================
-REPO_ID="IanHHH698/eval_dp_umilerobot"   # evaluation result repo
+REPO_ID="IanHHH698/eval_dp_umilerobot_action_offset_5_rotation_debug2"   # evaluation result repo
 TASK="close_drawer"                     # recorded with the episodes (the policy ignores it)
 NUM_EPISODES=1                                # number of episodes to record
 FPS=20                                        # must match the training data (FastUMI: 20 Hz)
@@ -14,7 +14,8 @@ FPS=20                                        # must match the training data (Fa
 POLICY_SOURCE=""                      # "hf" or "local" (empty = prompt)
 POLICY_PATH=""                        # model path / HF repo (empty = prompt)
 POLICY_CONFIG="umi/umi_config"        # gripper logic, steps per inference, TCP offset
-ENV_CONFIG="umi_gopro_panda"          # absolute angle-axis actions, 20 Hz, 224x224 "front" camera
+ENV_CONFIG="umi_gopro_panda"          # 20 Hz, 224x224 "front" camera, per-step relative actions
+                                      # like crisp teleop (D23; use_relative_actions in the YAML)
 ENV_NAMESPACE=""                      # follower robot ROS namespace (optional)
 ROBOT_TYPE="panda"
 RECORDING_MANAGER="keyboard"          # "keyboard" or "ros"
@@ -23,6 +24,9 @@ HOME_CONFIG="UMI_EVAL_20261216"       # HomeConfig name = eval_real.sh --home_jo
                                       # UMI_EVAL = the November evals (crisp_gym/config/home.py)
 LOG_LEVEL="INFO"                      # DEBUG | INFO | WARNING | ERROR | CRITICAL
 NUM_INFERENCE_STEPS=""                # DDIM steps (empty = the checkpoint's, 16 for umi_dp)
+ACTION_OFFSET_STEPS=7                 # predicted steps skipped per chunk: 7 executes t+8 .. t+15
+                                      # like UMI eval_real.py (D22); 0 = t+1 .. t+8, as teleop
+                                      # policies; with relative actions try both (D23)
 
 # Flags: true / false
 GRIPPER_MASK=true                     # mask the gripper in live images (UMI eval without -ngm);
@@ -51,6 +55,7 @@ ARGS=(
 [[ -n "$ENV_NAMESPACE" ]] && ARGS+=(--env-namespace "$ENV_NAMESPACE")
 [[ -n "$NUM_INFERENCE_STEPS" ]] && ARGS+=("--policy.num_inference_steps=$NUM_INFERENCE_STEPS")
 ARGS+=("--policy.gripper_mask=$GRIPPER_MASK")
+ARGS+=("--policy.action_offset_steps=$ACTION_OFFSET_STEPS")
 
 [[ "$PUSH_TO_HUB" == true ]] && ARGS+=(--push-to-hub) || ARGS+=(--no-push-to-hub)
 [[ "$RESUME"      == true ]] && ARGS+=(--resume)

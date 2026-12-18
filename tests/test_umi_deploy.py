@@ -7,6 +7,7 @@ adapter command the true future end-effector poses. No robot, ROS bring-up or GP
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import re
 import unittest
@@ -17,7 +18,13 @@ import numpy as np
 import yaml
 
 from crisp_gym.umi import pose_repr
-from crisp_gym.umi.deploy import UmiDeployAdapter, UmiDeployConfig
+from crisp_gym.umi.deploy import (
+    TargetGapMonitor,
+    UmiDeployAdapter,
+    UmiDeployConfig,
+    pose_deltas,
+    target_gap,
+)
 from crisp_gym.umi.gripper import CLOSE_COMMAND, OPEN_COMMAND, UMI_GRIPPER_MAX_WIDTH
 from crisp_gym.umi.image_mask import apply_gripper_mask
 from crisp_gym.umi.relative_features import build_action, sample_to_relative
@@ -36,6 +43,19 @@ def _ee_trajectory(rng: np.random.Generator, length: int) -> tuple[np.ndarray, n
 def _image(t: int) -> np.ndarray:
     """A tiny image that encodes the step index."""
     return np.full((8, 8, 3), t % 256, dtype=np.uint8)
+
+
+def _apply_relative(target: np.ndarray, action: np.ndarray) -> np.ndarray:
+    """Move a target pose (4, 4) by a relative action like crisp's env: ``p += dp``, ``R = dR R``.
+
+    ``ManipulatorBaseEnv.step`` with ``use_relative_actions`` and angle-axis adds the translation
+    and composes ``Rotation.from_rotvec(dr) * R`` (base frame, applied on the left).
+    """
+    out = np.array(target, dtype=np.float64)
+    out[:3, 3] = out[:3, 3] + np.asarray(action[:3], dtype=np.float64)
+    rotation = pose_repr.rotvec_to_mat(np.asarray(action[3:6], dtype=np.float64))
+    out[:3, :3] = rotation @ out[:3, :3]
+    return out
 
 
 class OraclePolicy:
@@ -96,20 +116,155 @@ class TestDeployAdapter(unittest.TestCase):
             self.assertEqual([int(images[0, 0, 0, 0]), int(images[1, 0, 0, 0])], obs_idx)
 
     def test_oracle_chunk_reproduces_future_poses(self):
-        """Relative chunk -> absolute targets returns the true future end-effector poses."""
-        adapter = UmiDeployAdapter(self.config)
+        """Relative chunk -> absolute targets gives the true future poses, shifted by the offset."""
+        for offset in (0, 7):
+            with self.subTest(action_offset_steps=offset):
+                config = dataclasses.replace(self.config, action_offset_steps=offset)
+                adapter = UmiDeployAdapter(config)
+                adapter.reset()
+                oracle = OraclePolicy(self.tcp, self.fraction)
+                actions = self._run(adapter, oracle)
+                self.assertEqual(oracle.calls, list(range(0, self.length, 8)))
+                for t, action in enumerate(actions):
+                    base = t - t % 8  # step of the prediction this action came from
+                    target = min(base + offset + (t - base) + 1, self.length - 1)
+                    np.testing.assert_allclose(action[:3], self.ee[target, :3, 3], atol=1e-5)
+                    rot = pose_repr.rotvec_to_mat(action[3:6].astype(np.float64))
+                    np.testing.assert_allclose(rot, self.ee[target, :3, :3], atol=1e-5)
+                    self.assertEqual(action.shape, (7,))
+                    self.assertEqual(action.dtype, np.float32)
+
+    def test_action_offset_window(self):
+        """The executed window starts action_offset_steps into the chunk (default 7: t+8..t+15)."""
+        self.assertEqual(UmiDeployConfig().action_offset_steps, 7)
+        chunk = np.tile([0, 0, 0, 1, 0, 0, 0, 1, 0, 0.0], (15, 1))
+        chunk[:, 0] = 0.001 * np.arange(1, 16)  # step k moves (k + 1) mm along the TCP x axis
+        cases = {0: list(range(0, 8)), 7: list(range(7, 15)), 10: list(range(10, 15)), 20: [14]}
+        for offset, steps in cases.items():
+            with self.subTest(action_offset_steps=offset):
+                adapter = UmiDeployAdapter(UmiDeployConfig(action_offset_steps=offset))
+                adapter.observe(np.eye(4), 0.06, {IMAGE_KEY: _image(0)})
+                if offset + 8 > 15:
+                    with self.assertLogs("crisp_gym.umi.deploy", level="WARNING"):
+                        adapter.apply_prediction(chunk)
+                else:
+                    adapter.apply_prediction(chunk)
+                self.assertEqual(adapter.last_executed, (steps[0], steps[-1] + 1))
+                moved = [float(adapter.next_action()[0]) for _ in steps]
+                np.testing.assert_allclose(moved, chunk[steps, 0], atol=1e-6)
+                self.assertTrue(adapter.needs_prediction)
+        for bad in (-1, 2.5, True):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                UmiDeployConfig(action_offset_steps=bad)
+
+    def test_action_offset_keeps_gripper_horizon(self):
+        """The gripper logic sees the whole chunk and the first steps_per_inference, any offset."""
+        chunk = np.tile([0, 0, 0, 1, 0, 0, 0, 1, 0, 0.0], (15, 1))
+        for offset in (0, 7):
+            with self.subTest(action_offset_steps=offset):
+                adapter = UmiDeployAdapter(UmiDeployConfig(action_offset_steps=offset))
+                adapter.observe(np.eye(4), 0.06, {IMAGE_KEY: _image(0)})
+                with unittest.mock.patch.object(adapter.gripper, "update") as update:
+                    adapter.apply_prediction(chunk)
+                (closed,) = update.call_args.args
+                self.assertEqual(closed.shape, (15,))
+                self.assertEqual(update.call_args.kwargs, {"executed_steps": 8})
+
+    def test_relative_actions_follow_the_true_path(self):
+        """Per-step changes added to the env's target trace the true future poses (D23)."""
+        config = dataclasses.replace(self.config, action_offset_steps=0, relative_actions=True)
+        adapter = UmiDeployAdapter(config)
         adapter.reset()
         oracle = OraclePolicy(self.tcp, self.fraction)
         actions = self._run(adapter, oracle)
         self.assertEqual(oracle.calls, list(range(0, self.length, 8)))
+        target = self.ee[0]  # crisp sets the target to the measured pose at the episode start
         for t, action in enumerate(actions):
-            base = t - t % 8  # step of the prediction this action came from
-            target = min(base + (t - base) + 1, self.length - 1)
-            np.testing.assert_allclose(action[:3], self.ee[target, :3, 3], atol=1e-5)
-            rot = pose_repr.rotvec_to_mat(action[3:6].astype(np.float64))
-            np.testing.assert_allclose(rot, self.ee[target, :3, :3], atol=1e-5)
-            self.assertEqual(action.shape, (7,))
+            target = _apply_relative(target, action)
+            np.testing.assert_allclose(target, self.ee[min(t + 1, self.length - 1)], atol=1e-5)
             self.assertEqual(action.dtype, np.float32)
+
+    def test_relative_actions_rebuild_each_chunk(self):
+        """The changes lead from the step before the executed window through its targets."""
+        for offset in (0, 7):
+            with self.subTest(action_offset_steps=offset):
+                config = dataclasses.replace(
+                    self.config, action_offset_steps=offset, relative_actions=True
+                )
+                adapter = UmiDeployAdapter(config)
+                adapter.observe(self.ee[5], self.widths[5], {IMAGE_KEY: _image(5)})
+                oracle = OraclePolicy(self.tcp, self.fraction)
+                oracle.t = 5
+                adapter.apply_prediction(oracle(adapter.policy_inputs()))
+                start, stop = adapter.last_executed
+                targets = adapter.last_targets_ee
+                pose = targets[start - 1] if start > 0 else self.ee[5]
+                for k in range(start, stop):
+                    pose = _apply_relative(pose, adapter.next_action())
+                    np.testing.assert_allclose(pose, targets[k], atol=1e-5)
+                self.assertTrue(adapter.needs_prediction)
+
+    def test_relative_actions_keep_going_when_the_arm_lags(self):
+        """An arm that does not move: relative targets keep advancing, absolute ones start over."""
+        chunk = np.tile([0, 0, 0, 1, 0, 0, 0, 1, 0, 0.0], (15, 1))
+        chunk[:, 0] = 0.001 * np.arange(1, 16)  # step k is (k + 1) mm along the TCP x axis
+        for relative, expected_mm in ((True, 16.0), (False, 8.0)):
+            with self.subTest(relative_actions=relative):
+                config = UmiDeployConfig(action_offset_steps=0, relative_actions=relative)
+                adapter = UmiDeployAdapter(config)
+                target = np.eye(4)
+                for _ in range(16):  # two chunks of 8; the measured pose stays at the start
+                    action = adapter.act(np.eye(4), 0.06, {IMAGE_KEY: _image(0)}, lambda _: chunk)
+                    if relative:
+                        target = _apply_relative(target, action)
+                    else:
+                        target = pose_repr.pose_to_mat(action[:6].astype(np.float64))
+                self.assertEqual(adapter.num_predictions, 2)
+                self.assertAlmostEqual(1000 * target[0, 3], expected_mm, places=3)
+
+    def test_relative_actions_setting(self):
+        """Absolute poses stay the adapter's default; the env's flag must be a boolean."""
+        self.assertIs(UmiDeployConfig().relative_actions, False)
+        for bad in ("true", 1, None):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                UmiDeployConfig(relative_actions=bad)
+
+    def test_pose_deltas_and_target_gap(self):
+        """pose_deltas inverts crisp's relative update; target_gap is in metres and degrees."""
+        rng = np.random.default_rng(7)
+        poses = pose_repr.pose_to_mat(random_trajectory(rng, 6)[:, :6])
+        deltas = pose_deltas(poses[0], poses[1:])
+        self.assertEqual(deltas.shape, (5, 6))
+        pose = poses[0]
+        for delta, expected in zip(deltas, poses[1:]):
+            pose = _apply_relative(pose, delta)
+            np.testing.assert_allclose(pose, expected, atol=1e-9)
+        with self.assertRaises(ValueError):
+            pose_deltas(poses[0], poses[1])
+        moved = np.eye(4)
+        moved[:3, 3] = [0.03, 0.04, 0.0]
+        moved[:3, :3] = pose_repr.rotvec_to_mat(np.array([0.0, 0.0, np.radians(20.0)]))
+        distance, angle = target_gap(moved, np.eye(4))
+        self.assertAlmostEqual(distance, 0.05)
+        self.assertAlmostEqual(angle, 20.0)
+
+    def test_target_gap_monitor_warns_once_per_excursion(self):
+        """One warning when the target first gets too far, again after it came back or a reset."""
+        monitor = TargetGapMonitor()
+        near, far = np.eye(4), np.eye(4)
+        near[0, 3], far[0, 3] = 0.01, 0.06
+        tilted = np.eye(4)
+        tilted[:3, :3] = pose_repr.rotvec_to_mat(np.array([0.0, np.radians(20.0), 0.0]))
+        results = [monitor.check(p, np.eye(4)) for p in (near, far, far, near, tilted)]
+        self.assertEqual([r is not None for r in results], [False, True, False, False, True])
+        self.assertIn("6.0 cm", results[1])
+        self.assertIn("20.0 deg", results[4])
+        monitor.reset()  # new episode
+        self.assertIsNotNone(monitor.check(far, np.eye(4)))
+        adapter = UmiDeployAdapter()
+        adapter.gap_monitor.check(far, np.eye(4))
+        adapter.reset()
+        self.assertIsNotNone(adapter.gap_monitor.check(far, np.eye(4)))
 
     def test_start_pose_and_padding(self):
         """The first observation is the start pose and fills the whole history."""
@@ -204,7 +359,7 @@ class TestDeployAdapter(unittest.TestCase):
 
     def test_short_chunk_and_errors(self):
         """Fewer actions than steps_per_inference execute what is there; bad input raises."""
-        adapter = UmiDeployAdapter(UmiDeployConfig(steps_per_inference=8))
+        adapter = UmiDeployAdapter(UmiDeployConfig(steps_per_inference=8, action_offset_steps=0))
         with self.assertRaises(RuntimeError):
             adapter.policy_inputs()
         adapter.observe(self.ee[0], 0.05, {IMAGE_KEY: _image(0)})
@@ -218,11 +373,15 @@ class TestDeployAdapter(unittest.TestCase):
 
 
 try:
+    from scipy.spatial.transform import Rotation
+
     from crisp_gym.config.home import HomeConfig
     from crisp_gym.config.path import find_config
     from crisp_gym.policy.umi_lerobot_policy import (
         UmiLerobotPolicy,
+        action_mode_text,
         check_env_for_umi,
+        executed_window_warning,
         open_gripper_and_wait,
         split_wrapper_overrides,
     )
@@ -248,6 +407,15 @@ def _fake_env(**overrides: object) -> SimpleNamespace:
     )
     ctrl = overrides.get("ctrl_type", SimpleNamespace(value="cartesian"))
     return SimpleNamespace(config=SimpleNamespace(**config), cameras=cameras, ctrl_type=ctrl)
+
+
+class _RobotWithoutTarget:
+    """A crisp_py robot before its first pose: reading the target raises."""
+
+    @property
+    def target_pose(self) -> None:
+        """Raise like crisp_py's ``Robot.target_pose`` before any pose arrived."""
+        raise RuntimeError("The robot has not received any poses yet.")
 
 
 def _deploy_script_value(name: str) -> str:
@@ -385,14 +553,48 @@ class TestPolicyWrapperConfig(unittest.TestCase):
     shapes = {IMAGE_KEY: (3, 224, 224)}
 
     def test_valid_env(self):
-        """The intended env passes without errors or warnings."""
-        errors, warnings = check_env_for_umi(_fake_env(), [IMAGE_KEY], self.shapes, 20.0)
-        self.assertEqual((errors, warnings), ([], []))
+        """The intended env passes without errors or warnings, with relative or absolute actions."""
+        for relative in (True, False):
+            with self.subTest(use_relative_actions=relative):
+                env = _fake_env(use_relative_actions=relative)
+                errors, warnings = check_env_for_umi(env, [IMAGE_KEY], self.shapes, 20.0)
+                self.assertEqual((errors, warnings), ([], []))
+
+    def test_action_mode_text(self):
+        """The start-up log names the env flag of each action mode (D23)."""
+        self.assertIn("use_relative_actions: true", action_mode_text(True))
+        self.assertIn("use_relative_actions: false", action_mode_text(False))
+
+    def test_relative_actions_match_crisp_env_update(self):
+        """The changes reproduce the targets with crisp's own update (scipy, as in env.step)."""
+        rng = np.random.default_rng(11)
+        poses = pose_repr.pose_to_mat(random_trajectory(rng, 5)[:, :6])
+        position = poses[0, :3, 3].copy()
+        orientation = Rotation.from_matrix(poses[0, :3, :3])
+        for delta, expected in zip(pose_deltas(poses[0], poses[1:]), poses[1:]):
+            position = position + delta[:3]
+            orientation = Rotation.from_rotvec(delta[3:6]) * orientation
+            np.testing.assert_allclose(position, expected[:3, 3], atol=1e-9)
+            np.testing.assert_allclose(orientation.as_matrix(), expected[:3, :3], atol=1e-9)
+
+    def test_target_gap_warning(self):
+        """The wrapper warns when the env's target is far from the arm; a missing target is fine."""
+        policy = UmiLerobotPolicy.__new__(UmiLerobotPolicy)
+        policy.adapter = UmiDeployAdapter(UmiDeployConfig())
+        target = SimpleNamespace(
+            position=np.array([0.1, 0.0, 0.0]), orientation=Rotation.identity()
+        )
+        policy.env = SimpleNamespace(robot=SimpleNamespace(target_pose=target))
+        with self.assertLogs("crisp_gym.policy.umi_lerobot_policy", level="WARNING") as logs:
+            policy._check_target_gap(np.eye(4))
+        self.assertIn("10.0 cm", logs.output[0])
+        policy.adapter.reset()
+        policy.env = SimpleNamespace(robot=_RobotWithoutTarget())
+        policy._check_target_gap(np.eye(4))  # nothing to compare yet
 
     def test_invalid_envs(self):
-        """Relative actions, Euler, joint control, no gripper or a missing camera are errors."""
+        """Euler, joint control, no gripper or a missing camera are errors."""
         cases = [
-            dict(use_relative_actions=True),
             dict(orientation_representation=SimpleNamespace(value="euler")),
             dict(gripper_mode=SimpleNamespace(value="none")),
             dict(cameras=[]),
@@ -425,18 +627,44 @@ class TestPolicyWrapperConfig(unittest.TestCase):
         self.assertEqual(config["ee_to_tcp_xyz"], [0.0, 0.0, 0.09])
         self.assertIs(config["gripper_mask"], True)
         self.assertIs(config["open_gripper_on_reset"], True)
+        self.assertEqual(config["action_offset_steps"], 7)
+        self.assertEqual(params["action_offset_steps"].default, 7)
 
     def test_gripper_mask_override(self):
         """--policy.gripper_mask is the wrapper's switch, not a checkpoint config field."""
         overrides = {"gripper_mask": "false", "num_inference_steps": "8"}
         self.assertEqual(
-            split_wrapper_overrides(overrides, True), ({"num_inference_steps": "8"}, False)
+            split_wrapper_overrides(overrides, True), ({"num_inference_steps": "8"}, False, 7)
         )
         self.assertEqual(overrides["gripper_mask"], "false")  # the caller's dict is not changed
-        self.assertEqual(split_wrapper_overrides(None, True), ({}, True))
-        self.assertEqual(split_wrapper_overrides({"gripper_mask": "true"}, False), ({}, True))
+        self.assertEqual(split_wrapper_overrides(None, True), ({}, True, 7))
+        self.assertEqual(split_wrapper_overrides({"gripper_mask": "true"}, False), ({}, True, 7))
         with self.assertRaises(ValueError):
             split_wrapper_overrides({"gripper_mask": "sometimes"}, True)
+
+    def test_action_offset_override(self):
+        """--policy.action_offset_steps is a wrapper setting; it must be an integer >= 0."""
+        overrides = {"action_offset_steps": "0", "num_inference_steps": "8"}
+        self.assertEqual(
+            split_wrapper_overrides(overrides, True, 7), ({"num_inference_steps": "8"}, True, 0)
+        )
+        self.assertEqual(split_wrapper_overrides({}, True, 5), ({}, True, 5))
+        for bad in ("-1", "2.5", "true", "seven"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                split_wrapper_overrides({"action_offset_steps": bad}, True)
+
+    def test_executed_window_warning(self):
+        """A window past the predicted chunk is reported with the steps that do run."""
+        self.assertIsNone(executed_window_warning(7, 8, 15))
+        self.assertIsNone(executed_window_warning(0, 8, 15))
+        self.assertIn("chunk steps 10..14 (5 actions)", executed_window_warning(10, 8, 15))
+        self.assertIn("chunk steps 14..14 (1 actions)", executed_window_warning(20, 8, 15))
+
+    def test_deploy_script_sets_action_offset(self):
+        """deploy_umi.sh runs the UMI window (7) by default and passes it to the wrapper (D22)."""
+        script = (REPO_ROOT / "crisp_gym" / "scripts" / "deploy_umi.sh").read_text()
+        self.assertIn("\nACTION_OFFSET_STEPS=7 ", script)
+        self.assertIn('"--policy.action_offset_steps=$ACTION_OFFSET_STEPS"', script)
 
     def test_deploy_script_sets_gripper_mask(self):
         """deploy_umi.sh turns the live mask on by default and passes it to the wrapper."""
@@ -475,6 +703,15 @@ class TestPolicyWrapperConfig(unittest.TestCase):
         self.assertEqual((errors, warnings), ([], []))
         home = HomeConfig[_deploy_script_value("HOME_CONFIG")]
         self.assertEqual(list(config.robot_config.home_config), home.value)
+        # Aligned with the crisp teleop follower (D23): relative actions, gains, homing time.
+        teleop = make_env_config("gopro_panda_follower")
+        self.assertIs(config.use_relative_actions, True)
+        self.assertEqual(config.use_relative_actions, teleop.use_relative_actions)
+        self.assertEqual(
+            config.cartesian_control_param_config, teleop.cartesian_control_param_config
+        )
+        self.assertEqual(config.robot_config.time_to_home, 6.0)
+        self.assertEqual(config.robot_config.time_to_home, teleop.robot_config.time_to_home)
 
 
 if __name__ == "__main__":
