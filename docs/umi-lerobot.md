@@ -9,7 +9,10 @@ in `deploy_vla.py` (D21), P9–P12. First robot run, compared with a UMI rollout
 arm crawled (F8); each chunk now executes the steps UMI executes (D22). With D22 the arm moved but
 did not follow small rotations and passed over the cup (F9, 2026-12-18); the chunks now reach the
 robot as per-step changes added to the last target, as for crisp teleop policies (D23). Why the
-controller follows small targets poorly: F10.
+controller follows small targets poorly: F10. With D23 the arm reached the cup and the policy sent
+close, but the gripper did not close. This was a low-level control problem, not the policy: the
+gripper adapter's 0.07 m "open" threshold is above the 0.0653 m the hand reads when open. With the
+threshold at 0.062 m the gripper closes on the robot (F12, 2026-12-18).
 
 Contents: [1. Three pipelines](#1-three-pipelines) ·
 [2. Gripper](#2-gripper-continuous-in-training-binary-on-the-robot) ·
@@ -164,7 +167,8 @@ action[-1] = 1.0 (closed) or 0.0 (open), held until the next decision
   |     ManipulatorBaseEnv._set_gripper_action: >= 0.5 while open -> set_target_status(True)
   v
 crisp_py Gripper: Bool on gripper/gripper_status_commands
-  |     crisp_py_gripper_adapter.py (pixi_panda_ros2_platform)
+  |     crisp_py_gripper_adapter.py (pixi_panda_ros2_platform), low-level control: closes only
+  |     if the opening is > 0.062 m, opens only if <= 0.062 m (GripperClient.is_open, F12)
   v
 Franka Hand: close = grasp(width 0.0, speed 0.1, force 50 N); open = grasp(width 0.08)
 ```
@@ -292,14 +296,14 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
   order comes from the filesystem, so the default can differ between machines (see D17).
 - **F5: Down-sampling.** For FastUMI data, `obs_down_sample_steps` in `umi.yaml` must be 1 (D5;
   already noted in ZARR_TO_LEROBOT.md §7).
-- **F6: Gripper adapter open threshold (resolved, no change).** `crisp_py_gripper_adapter.py`
-  acts on a close command only when the measured opening is above 0.07 m (`GripperClient.is_open`),
-  and on an open command only when it is below. This is the same adapter for teleop,
-  `deploy_vla.sh` and this pipeline. The concern was that `eval_robots_config.yaml` records
-  0.0652 m as the largest opening with the UMI fingertips. The user measured 0.0799 m on
-  `gripper/joint_states` with the gripper open (2026-12-14), so close commands go through. A
-  fully open robot gripper therefore reads above `gripper_max_width`; the observation clips it to
-  fully open (D8).
+- **F6: Gripper adapter open threshold (wrong conclusion of 2026-12-14; fixed in F12).**
+  `crisp_py_gripper_adapter.py` acts on a close command only when the measured opening is above
+  the threshold of `GripperClient.is_open` (then 0.07 m), and on an open command only when it is
+  below. This is the same adapter for teleop, `deploy_vla.sh` and this pipeline. The concern was
+  that `eval_robots_config.yaml` records 0.0652 m as the largest opening with the UMI fingertips.
+  On 2026-12-14 the user measured 0.0799 m on `gripper/joint_states` with the gripper open, and
+  this finding concluded that close commands go through. Every UMI deploy from 2026-12-17 on reads
+  0.0653 m when open, so every close command was ignored (F12).
 - **F7: `Gripper.open()` can be undone by the re-published close command.** crisp_py's `Gripper`
   stores the last `set_target_status` value (what `_set_gripper_action` uses) and re-publishes it
   on `gripper/gripper_status_commands` at 30 Hz (`publish_frequency`). `Gripper.open()` publishes
@@ -360,8 +364,8 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
   joint angles. The analysis scripts are not in the repo.
 - **F10: Why crisp's Cartesian impedance controller follows small, slow targets poorly
   (2026-12-18; read from the source, not measured on the robot).** Source:
-  `utiasDSL/crisp_controllers` main (0279dc8, 2026-08-16; the robot's build, cloned by
-  `pixi_panda_ros2_platform`, may be older), with our gains (`default_cartesian_impedance.yaml`,
+  `utiasDSL/crisp_controllers` 0279dc8 (2026-08-16), the commit the robot PC builds (checked over
+  ssh, no local changes), with our gains (`default_cartesian_impedance.yaml`,
   equal to the live values, F9). The CRISP paper (arXiv 2509.06819, Fig. 2) also shows a
   steady-state error after a step target on an FR3 (CI: 4.7 mm, 0.053 rad), with gains it does not
   list.
@@ -383,9 +387,12 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
   - **Rotation is soft next to translation** (30 Nm/rad vs 600 N/m). While the arm moves, a force
     on the TCP needs a rotation error to balance it. This would fit F9's tilt drift growing with
     speed (not verified).
-  - **Gravity is not checked.** `use_gravity_compensation: false`, so Franka's own compensation
-    applies, with the end-effector load set on the robot. If the GoPro and its mount are missing
-    from that load, the arm keeps a constant offset.
+  - **Gravity, partly checked.** `use_gravity_compensation: false`, so Franka's own compensation
+    applies, with the end-effector load set on the robot. The robot state (2026-12-18) reports
+    `m_ee` 1.146 kg, more than a bare Franka Hand, so the camera is probably included, but with
+    the hand's default centre of mass (−0.01, 0, 0.03 m) and `m_load` 0. At rest, untouched as
+    far as known, Franka's external wrench estimate was 1.8 N and 1.1 Nm (`o_f_ext_hat_k`). About
+    1 Nm at `k_rot` 30 is a 2° offset, but a cable pull or estimator bias gives similar values.
   - **Not the cause at these sizes.** The target filter: `filter.target_pose` 0.1 per 1 kHz tick
     takes 90% of a new target each millisecond. Also the error clip (0.1 m / 0.5 rad), the torque
     rate limit (`max_delta_tau` 0.5 Nm per tick) and the output-torque filter.
@@ -393,6 +400,58 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
     tracking offset again at every chunk, so it builds into a drift. Adding the changes to the last
     target (D23) keeps it constant. With an arm that tracks well, both give the same targets
     ([§1 figure](#how-a-chunk-reaches-the-robot-d22-d23)).
+- **F11: Where the controller settings come from (2026-12-18).** Three layers; a later one
+  overrides only the keys it sets:
+  1. Code defaults: `src/crisp_controllers/src/cartesian_controller.yaml` on the robot PC
+     (`~/Desktop/ian/code/pixi_panda_ros2_platform`). Changing them needs a rebuild. Among them:
+     `filter.target_pose` 0.1, kinematic nullspace projector, `nullspace.max_tau` 5, joint-limit
+     repulsion (0.1 rad, 5 Nm), damping 2√k when a `d_*` is not positive, and
+     `variable_max_stiffness` 900 N/m and 60 Nm/rad.
+  2. Launch values: the `cartesian_impedance_controller` block of
+     `src/franka_bringup/config/controllers.yaml` on the robot PC, read at launch. Still in force:
+     `filter.q`, `filter.dq`, `filter.output_torque` 0.5. Its `k_pos` 400, `nullspace.stiffness`
+     2 and `use_friction: false` are overridden by layer 3.
+  3. Env file, set as ROS parameters when the env starts (`ManipulatorBaseEnv.initialize`):
+     `cartesian_control_param_config` in the env YAML, the same file for `umi_gopro_panda`,
+     `gopro_panda_follower` and `left_frankagripper_panda`. `find_config` searches crisp_py's
+     `config/` before crisp_gym's (unless `CRISP_CONFIG_PATH` is set), so the file used is crisp_py's
+     copy in the pixi env, not `crisp_gym/config/control/default_cartesian_impedance.yaml`. The
+     two are identical today; editing the crisp_gym copy has no effect. A file with a new name in
+     `crisp_gym/config/control/` is found.
+
+  The stiffness caps apply to parameter values too: a `k_pos` above 900 or `k_rot` above 60 is
+  clamped with a log warning. crisp_py's `clipped_cartesian_impedance.yaml` (`k` 2500 / 200, `d`
+  100 / 10, clip 1 cm / 0.08 rad; the robot PC's `testfiles/control/` has the same file) therefore
+  needs `variable_max_stiffness.*` raised in the same file. The controller re-reads its parameters
+  every cycle and recomputes stiffness and damping, so no parameter is read-only and no relaunch is
+  needed. The parameters stay set on the controller until it is relaunched, including for a later
+  teleop session.
+- **F12: The gripper adapter ignored the close command (2026-12-18; low-level control, fixed in
+  the adapter, works on the robot).** A low-level control problem: the policy and crisp_gym sent
+  the close command, and the ROS 2 gripper adapter between crisp_py and the Franka Hand
+  (`pixi_panda_ros2_platform`) dropped it. In
+  `eval_dp_umilerobot_action_offset_5_rotation_debug2` the arm tracked the cup and tilted down,
+  and the policy sent close: the recorded gripper action (what `env.step` received) is 1.0 from
+  frame 368 (18.4 s) for 72 frames (3.6 s), the first close command of any UMI run. The measured
+  opening stayed 0.0653 m (±5 µm) in every frame, and the camera shows the fingertips not moving
+  with the cup between them. The env called `set_target_status(True)` and crisp_py re-published it,
+  but the adapter closes only when the opening is above its threshold, then 0.07 m. The user then
+  read 0.06528 m on `/right/gripper/joint_states` with the gripper open. All UMI eval recordings
+  from 2026-12-17 on read 0.0653–0.0654 m open, close to UMI's `gripper_max_width` 0.0652 for this
+  robot; the 0.0799 m of F6 no longer holds. The same check also blocked the arm's right button
+  from closing. The policy released 3.6 s later, probably because it still saw an open gripper
+  (raw predictions are not recorded). Fix (user decision: keep the binary open/close logic, only
+  change the threshold): `GripperClient.is_open` in `pixi_panda_ros2_platform`'s
+  `src/franka_bringup/scripts/crisp_py_gripper_adapter.py` uses 0.06 m. That is 5 mm below the
+  open reading, and as high as possible, because the same check blocks the open command while the
+  gripper holds an object wider than the threshold. Checked offline with ROS stubbed out: 0.07 m
+  ignores a close at 0.0653 m; 0.06 m closes, and opens when holding 35 mm and 55 mm. Applied on
+  the robot PC's clone and the robot launch restarted, without a rebuild: the workspace is built
+  with `--symlink-install`, so the installed script is a link to the source file, and Python reads
+  it when the node starts. On the robot the gripper now closes on the policy's command (user,
+  2026-12-18). Any setup that reads a different open width (other fingertips, a new gripper
+  homing) must keep the threshold below that width: check `gripper/joint_states` with the gripper
+  open.
 
 ## 7. Files
 
@@ -517,11 +576,11 @@ Not implemented; waiting for a decision.
 | P3 | UMI's learning rate: `--policy.optimizer_lr=3e-4 --policy.scheduler_warmup_steps=2000` | §3 Optimizer, LR schedule |
 | P4 | No padded actions: `--policy.drop_n_last_frames=15` (the last action of an episode repeats the final pose) | §3 Episode end |
 | P5 | Dropped: UMI's `height_threshold` (−0.5) is off, so there is nothing to match. A floor (`min_z` in `umi_gopro_panda.yaml`) stays possible as extra safety | – |
-| P6 | Dropped: the robot reads 0.0799 m when open, above the adapter's 0.07 m threshold (F6). Grasp force (50 N vs UMI's 20 N) and minimum width stay as in teleop. The FastUMI width calibration (ArUco, nominal max 0.07 m) is close enough to 0.0652 m (user) | – |
+| P6 | Dropped: the robot was thought to read 0.0799 m when open, above the adapter's 0.07 m threshold (F6); it reads 0.0653 m, and the threshold is now 0.06 m (F12). Grasp force (50 N vs UMI's 20 N) and minimum width stay as in teleop. The FastUMI width calibration (ArUco, nominal max 0.07 m) is close enough to 0.0652 m (user) | – |
 | P7 | UMI `eval_real.py`: divide the gripper observation by `max_gripper_width` (F1) | F1 |
 | P8 | Done (D15): masked training data (FastUMI zarr masked before conversion; teleop-umi converter), live mask at deploy with a switch (`GRIPPER_MASK`, default on). The masked teapot zarr was converted and uploaded on 2026-12-14 as `IanHHH698/pick_teapot_v1_combined_mask_umi_to_lerobot` (checked: the mask area is black), the default of `docker_train_umi_dp.sh`. Its upload stopped before LeRobot's `v3.0` tag, which `lerobot-train` requires. Fixed the same day: FastUMI's new `push_lerobot_to_hub.py` (now the upload step of `convert_zarr_to_lerobot.sh`) added the card and the tag and checked every file at the tag; see `ZARR_TO_LEROBOT.md` §9 | F2 |
 | P9 | Inference time: if a prediction does not fit in one 50 ms step, the arm pauses every 8 steps and the rollout runs slower than the demonstrations. Options: fewer DDIM steps (`NUM_INFERENCE_STEPS`), skip the actions already in the past as UMI does, or predict in the background. First run: a prediction takes 43.5 ms, and the late-frame warnings are 0–6 ms. The skipping is covered by D22 | §9 Latency |
-| P10 | A UMI-specific impedance file for `umi_gopro_panda.yaml`, only if the arm lags or jerks. The gains of the two controllers are not directly comparable, so tune on the robot. First run: both arms respond similarly to small offsets (F8), so it is not needed for now. F9: the arm did not follow small rotations; D23 is tried first. Candidates from F10: first check that the end-effector load on the robot includes the GoPro and mount; then measure small step and ramp targets (1–5°, 2–10 mm) with lower `d_rot` (toward Polymetis' 2) and higher `k_rot`. The file is shared with the teleop follower, so a change for UMI alone needs its own file | §9 Arm motion, F10 |
+| P10 | A UMI-specific impedance file for `umi_gopro_panda.yaml`, only if the arm lags or jerks. The gains of the two controllers are not directly comparable, so tune on the robot. First run: both arms respond similarly to small offsets (F8), so it is not needed for now. F9: the arm did not follow small rotations; D23 is tried first. Candidates from F10: check the end-effector centre of mass on the robot (the mass already looks like it includes the camera); then measure small step and ramp targets (1–5°, 2–10 mm) with lower `d_rot` (toward Polymetis' 2), higher `k_rot`, or crisp's clipped configuration. Test files go in `crisp_gym/config/control/` under a new name, referenced from `umi_gopro_panda.yaml` (F11) | §9 Arm motion, F10 |
 | P11 | Done (D21): `deploy_vla.py` `on_end` opens the gripper with a command that stays in force | F7 |
 | P12 | Port UMI's `-m`: show the first frame of a training episode over the live image, to set up the scene | §4 `-m` |
 | P13 | Choose the action offset online instead of a fixed 7, e.g. from the measured prediction time and the arm's lag (target − measured pose), or so that the first target is a set distance ahead of the arm. Next, after D22 is tested on the robot (user, 2026-12-17). With D23 the offset only selects which part of each chunk runs; compare 7 and 0 first | D22, F8 |
