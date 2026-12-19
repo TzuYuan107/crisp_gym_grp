@@ -1,6 +1,5 @@
 # Panda follower without cameras and without a gripper.
 # Formerly the NoCamNoGripperPandaEnvConfig class in crisp_gym/envs/manipulator_env_config.py.
-control_frequency: 30.0
 gripper_mode: "none"
 
 cartesian_control_param_config:

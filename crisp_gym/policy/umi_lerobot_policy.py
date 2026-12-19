@@ -76,7 +76,8 @@ def check_env_for_umi(
         env: The crisp_gym env (only ``config``, ``ctrl_type`` and ``cameras`` are read).
         image_keys: Policy image keys, e.g. ``["observation.images.front"]``.
         image_shapes: Policy image key -> (C, H, W) as trained, to compare camera resolutions.
-        expected_fps: Frame rate of the training data, compared with ``control_frequency``.
+        expected_fps: Frame rate of the training data, compared with the env's
+            ``control_frequency``, which the deploy script sets from ``--fps``.
 
     Returns:
         ``(errors, warnings)``: errors make deployment wrong; warnings may degrade it.
@@ -110,8 +111,8 @@ def check_env_for_umi(
                 )
     if expected_fps and abs(float(config.control_frequency) - expected_fps) > 1e-6:
         warnings.append(
-            f"control_frequency {config.control_frequency} differs from the training data "
-            f"({expected_fps} Hz); also pass --fps {expected_fps:g} to the deploy script"
+            f"deploy rate {float(config.control_frequency):g} Hz (--fps, FPS in deploy_umi.sh) "
+            f"differs from the training data ({expected_fps:g} Hz)"
         )
     return errors, warnings
 
@@ -273,8 +274,8 @@ class UmiLerobotPolicy(Policy):
             open_gripper_on_reset: At each episode start, open the gripper and wait until it
                 reads at least ``gripper.gripper_max_width`` (fully open for the policy), as
                 UMI's eval opens it before every episode.
-            expected_fps: Training frame rate; a different env ``control_frequency`` is warned
-                about. None disables the check.
+            expected_fps: Training frame rate; a different deploy rate (``--fps``, which sets
+                the env's ``control_frequency``) is warned about. None disables the check.
             device: Inference device (default: CUDA if available).
             warmup_runs: Dummy predictions after loading, so the first real one is not slow.
         """

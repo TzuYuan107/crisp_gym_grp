@@ -50,7 +50,11 @@ class ManipulatorEnvConfig(ABC):
     gripper configuration, camera configurations, and control parameters.
 
     Attributes:
-        control_frequency (float): The frequency at which the environment is controlled.
+        control_frequency (float): Loop rate in Hz. The record and deploy scripts set it from
+            their ``--fps`` (``make_env(..., control_frequency=args.fps)``), so env YAML files
+            leave it out; the default only applies to code that builds an env without a rate.
+            With ``block=False`` it paces nothing: it labels the recorded videos, is compared
+            with the training rate by the UMI policy and gives VLSA its first time step.
         robot_config (RobotConfig): Configuration for the robot.
         gripper_config (GripperConfig | None): Configuration for the gripper, if applicable.
         camera_configs (List[CameraConfig]): List of camera configurations.
@@ -61,7 +65,9 @@ class ManipulatorEnvConfig(ABC):
         max_episode_steps (int | None): Maximum number of steps per episode, if applicable.
     """
 
-    control_frequency: float  # FIXME: This is not used if block=False. Remove?
+    # Set from --fps by the record and deploy scripts; env YAML files leave it out.
+    # See the docstring above and docs/lerobot-v0.7.0.md ("control_frequency comes from --fps").
+    control_frequency: float = 30.0
 
     # === Core Configurations ===
     robot_config: RobotConfig

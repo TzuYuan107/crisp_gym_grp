@@ -6,10 +6,12 @@ Run with:
     pixi run -e jazzy-lerobot python -m unittest discover -s tests -v
 """
 
+import ast
 import unittest
 from pathlib import Path
 
 try:
+    import yaml
     from crisp_py.robot.robot_config import PandaConfig
 
     from crisp_gym.envs.manipulator_env_config import (
@@ -76,6 +78,7 @@ class EnvYamlConfigTest(unittest.TestCase):
             with self.subTest(env=name):
                 config = make_env_config(name)
 
+                # The YAML files have no rate; 30 is the field's default (see below).
                 self.assertEqual(config.control_frequency, 30.0)
                 self.assertEqual(config.gripper_mode, expected["gripper_mode"])
                 self.assertEqual(config.max_episode_steps, expected["max_episode_steps"])
@@ -117,6 +120,62 @@ class ListEnvConfigsTest(unittest.TestCase):
         configs = list_env_configs()
         for name in SCRIPT_DEFAULTS:
             self.assertIn(name, configs)
+
+
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "crisp_gym" / "scripts"
+
+
+class ControlFrequencyFromFpsTest(unittest.TestCase):
+    """The loop rate is the script's --fps, which also sets control_frequency.
+
+    The env YAML files leave control_frequency out, so a YAML value can no longer disagree with
+    the rate the loop runs at (docs/lerobot-v0.7.0.md, "control_frequency comes from --fps").
+    """
+
+    def test_env_yamls_leave_control_frequency_out(self):
+        """No env YAML sets control_frequency."""
+        for path in sorted(ENVS_DIR.glob("*.yaml")):
+            with self.subTest(env=path.stem):
+                self.assertNotIn("control_frequency", yaml.safe_load(path.read_text()) or {})
+
+    def test_override_sets_control_frequency(self):
+        """make_env_config takes the rate as an override; without one the default applies."""
+        self.assertEqual(
+            make_env_config("gopro_panda_follower", control_frequency=20.0).control_frequency,
+            20.0,
+        )
+        self.assertEqual(make_env_config("gopro_panda_follower").control_frequency, 30.0)
+
+    def test_scripts_with_fps_pass_it_to_the_env(self):
+        """Every script that builds an env and takes --fps passes float(args.fps) to make_env."""
+        checked = []
+        for path in sorted(SCRIPTS_DIR.glob("*.py")):
+            source = path.read_text()
+            if '"--fps"' not in source or "make_env(" not in source:
+                continue
+            checked.append(path.name)
+            with self.subTest(script=path.name):
+                calls = [
+                    node
+                    for node in ast.walk(ast.parse(source))
+                    if isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "make_env"
+                ]
+                self.assertTrue(calls)
+                for call in calls:
+                    keywords = {kw.arg: ast.unparse(kw.value) for kw in call.keywords}
+                    self.assertEqual(keywords.get("control_frequency"), "float(args.fps)")
+        self.assertEqual(
+            checked,
+            [
+                "deploy_policy.py",
+                "deploy_vla.py",
+                "record_gopro.py",
+                "record_lerobot_format_leader_follower.py",
+            ],
+        )
 
 
 if __name__ == "__main__":

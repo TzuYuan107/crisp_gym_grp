@@ -112,6 +112,20 @@ after each episode and at the end. The recording saves the name and the joints i
 in the deploy script (see "Home pose" under Inference). The `home_config` in an env YAML is only a
 fallback for code that homes without a pose; the record and deploy scripts always name one.
 
+**Rates.** Three rates are involved, and only the first is yours to choose per dataset:
+
+| Rate | Where it is set | Value | What runs at it |
+|---|---|---|---|
+| Loop | `FPS` in the record/deploy script (`--fps`) | 15 (teleop), 20 (UMI) | One observation, one action, one `env.step`, one recorded frame |
+| Target publishing | `robot_config.publish_frequency` in the env YAML (crisp_py default 50) | 50 | crisp_py resends the latest target to the controller |
+| Controller | `update_rate` in the robot PC's `pixi_panda_ros2_platform/src/franka_bringup/config/controllers.yaml` | 1000 | The impedance controller computes joint torques |
+
+`FPS` also sets the env's `control_frequency`, so env YAML files leave `control_frequency` out.
+It paces nothing itself: it labels the recorded videos, the UMI policy warns if it differs from the
+training rate, and VLSA uses it for its first time step. Deploy at the dataset's rate (`fps` in
+its `meta/info.json`). Keep `publish_frequency` above `FPS`, so every new target is sent within
+one publishing period and none is skipped.
+
 All follower configurations (e.g. `left_frankagripper_panda`, `no_cam_panda`) are YAML files in `crisp_gym/config/envs/`; the name you select is the file name without `.yaml`. The prompt lists them in alphabetical order.
 
 **GoPro on the robot, for UMI training (teleop-umi).** Record with `record_gopro.sh` and the
@@ -436,6 +450,9 @@ pixi run -e jazzy-policy crisp-deploy-vla --policy-config vla_config \
   --home-config TOUCH_TABLE_V1 --path <your policy path> --repo-id <account>/<repo_name>
 ```
 
+- **Rate:** set `FPS` in the deploy script to the training dataset's `fps` (`meta/info.json`). It
+is the loop rate and also the env's `control_frequency` (see "Rates" under Dataset Recording).
+
 ### Debugging a policy that behaves strangely
 
 If a policy moves somewhere unexpected (for example straight up and out of the workspace),
@@ -529,7 +546,7 @@ The transform runs on the fly during training and at deploy. Design, decisions a
 ```bash
 # train: lerobot-train with the UMI dataset wrapper (edit DATASET_REPO / POLICY_REPO / OUTPUT_DIR)
 POLICY=umi_dp sbatch sbatch_policy.sh
-# deploy: deploy_vla.py with the umi_lerobot_policy and the umi_gopro_panda env (20 Hz)
+# deploy: deploy_vla.py with the umi_lerobot_policy and the umi_gopro_panda env (FPS=20)
 pixi shell -e jazzy-policy
 ./crisp_gym/scripts/deploy_umi.sh
 # optional: convert teleop-umi recordings (record_gopro.sh) to the same schema for co-training

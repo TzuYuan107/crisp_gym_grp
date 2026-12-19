@@ -7,7 +7,8 @@
 REPO_ID="username/record"             # dataset repo id
 TASK="close the teacup drawer"        # language instruction
 NUM_EPISODES=50                       # number of episodes to record
-FPS=15                                # recording frames per second
+FPS=15                                # loop and recording rate; also sets the
+                                      # env's control_frequency
 
 LEADER_CONFIG=""                      # leader robot config name (empty = prompt)
 FOLLOWER_CONFIG=""                    # follower robot config name (empty = prompt)

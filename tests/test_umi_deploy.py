@@ -419,12 +419,12 @@ class _RobotWithoutTarget:
 
 
 def _deploy_script_value(name: str) -> str:
-    """Value of ``NAME="..."`` in deploy_umi.sh's edit block."""
+    """Value of ``NAME="..."`` or ``NAME=value`` in deploy_umi.sh's edit block."""
     script = (REPO_ROOT / "crisp_gym" / "scripts" / "deploy_umi.sh").read_text()
-    match = re.search(rf'^{name}="([^"]*)"', script, flags=re.MULTILINE)
+    match = re.search(rf'^{name}=(?:"([^"]*)"|(\S+))', script, flags=re.MULTILINE)
     if match is None:
         raise AssertionError(f"{name} not set in deploy_umi.sh")
-    return match.group(1)
+    return match.group(1) if match.group(1) is not None else match.group(2)
 
 
 class FakeGripper:
@@ -696,7 +696,10 @@ class TestPolicyWrapperConfig(unittest.TestCase):
             from crisp_gym.envs.manipulator_env_config import make_env_config
         except ModuleNotFoundError as e:
             self.skipTest(f"missing dependency: {e.name}")
-        config = make_env_config("umi_gopro_panda")
+        # deploy_vla.py passes --fps (FPS in deploy_umi.sh) as control_frequency; the env YAML
+        # has no rate of its own. FPS must be the training rate, or check_env_for_umi warns.
+        fps = float(_deploy_script_value("FPS"))
+        config = make_env_config("umi_gopro_panda", control_frequency=fps)
         env = SimpleNamespace(config=config, cameras=[], ctrl_type="cartesian")
         env.cameras = [SimpleNamespace(config=c) for c in config.camera_configs]
         errors, warnings = check_env_for_umi(env, [IMAGE_KEY], self.shapes, 20.0)

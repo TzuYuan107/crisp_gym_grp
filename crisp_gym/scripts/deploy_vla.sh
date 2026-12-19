@@ -7,7 +7,8 @@
 REPO_ID="IanHHH698/eval_groot_vlsa_v1_0.7.0"      # evaluation result repo
 TASK="close_drawer"        # language instruction
 NUM_EPISODES=1                       # number of episodes to record
-FPS=15                                # recording frames per second
+FPS=15                                # loop rate, must match the training data;
+                                      # also sets the env's control_frequency
 
 POLICY_SOURCE=""                      # "hf" or "local" (empty = prompt)
 POLICY_PATH=""                        # model path / HF repo (empty = prompt)

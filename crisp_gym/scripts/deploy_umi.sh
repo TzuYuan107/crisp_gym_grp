@@ -6,15 +6,16 @@
 # Leave a value empty ("") to use the default from deploy_vla.py. See docs/umi-lerobot.md.
 
 # ============================ EDIT HERE ============================
-REPO_ID="IanHHH698/eval_dp_umilerobot_action_offset_5_rotation_debug2"   # evaluation result repo
+REPO_ID="IanHHH698/eval_dp_umilerobot_action_offset_0_stiff2500_round2"   # evaluation result repo
 TASK="close_drawer"                     # recorded with the episodes (the policy ignores it)
 NUM_EPISODES=1                                # number of episodes to record
-FPS=20                                        # must match the training data (FastUMI: 20 Hz)
+FPS=20                                        # must match the training data (FastUMI: 20 Hz);
+                                              # also sets the env's control_frequency
 
 POLICY_SOURCE=""                      # "hf" or "local" (empty = prompt)
 POLICY_PATH=""                        # model path / HF repo (empty = prompt)
 POLICY_CONFIG="umi/umi_config"        # gripper logic, steps per inference, TCP offset
-ENV_CONFIG="umi_gopro_panda"          # 20 Hz, 224x224 "front" camera, per-step relative actions
+ENV_CONFIG="umi_gopro_panda"          # 224x224 "front" camera, per-step relative actions
                                       # like crisp teleop (D23; use_relative_actions in the YAML)
 ENV_NAMESPACE=""                      # follower robot ROS namespace (optional)
 ROBOT_TYPE="panda"

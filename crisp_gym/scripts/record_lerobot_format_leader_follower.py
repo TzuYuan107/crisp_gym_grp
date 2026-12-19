@@ -182,6 +182,8 @@ def main():
             env_type=args.follower_config,
             control_type=ctrl_type,
             namespace=args.follower_namespace,
+            # The loop rate is --fps; the env's control_frequency only labels it.
+            control_frequency=float(args.fps),
         )
 
         leader: TeleopRobot | TeleopStreamedPose | None = None

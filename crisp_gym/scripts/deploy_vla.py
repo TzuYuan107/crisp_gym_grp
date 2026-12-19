@@ -269,7 +269,13 @@ def main():
     policy = None
     try:
         ctrl_type = "cartesian" if not args.joint_control else "joint"
-        env = make_env(args.env_config, control_type=ctrl_type, namespace=args.env_namespace)
+        env = make_env(
+            args.env_config,
+            control_type=ctrl_type,
+            namespace=args.env_namespace,
+            # The loop rate is --fps; the env's control_frequency only labels it.
+            control_frequency=float(args.fps),
+        )
 
         # %% Prepare the dataset
         features = get_features(env)

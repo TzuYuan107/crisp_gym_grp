@@ -23,7 +23,7 @@ action_offset_steps: 7
 ee_to_tcp_xyz: [0.0, 0.0, 0.09]
 ee_to_tcp_rpy_deg: [0.0, 0.0, 0.0]
 
-# Training frame rate; a different env control_frequency is warned about.
+# Training frame rate; a different deploy rate (FPS in deploy_umi.sh) is warned about.
 expected_fps: 20.0
 
 # Black out the gripper region of every live image, as UMI eval_real.py does without -ngm.

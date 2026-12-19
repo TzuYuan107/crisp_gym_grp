@@ -7,7 +7,8 @@
 REPO_ID="IanHHH698/data_umi_teleop_lerobot_pick_cup"   # dataset repo id
 TASK="pick tea cup to the plate"              # language instruction
 NUM_EPISODES=2                                    # number of episodes to record
-FPS=20                                             # recording frames per second
+FPS=20                                             # loop and recording rate (FastUMI: 20 Hz);
+                                                   # also sets the env's control_frequency
 
 LEADER_CONFIG="general_panda_leader"                      # leader robot config name (empty = prompt)
 FOLLOWER_CONFIG="gopro_panda_follower"                    # follower robot config name (empty = prompt)

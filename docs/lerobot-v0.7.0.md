@@ -317,10 +317,11 @@ for recording. At start-up, the inference worker compares it with the deploy env
 - **Note:** `gripper_mode` changes only the observation. `step()` handles the binary and
   continuous gripper actions the same way.
 - **Before deploying a checkpoint:** compare its dataset's `crisp_meta.json` with the env config
-  you deploy with (`gripper_mode`, cameras, `control_frequency`, state keys, orientation
-  representation), and look for `ZERO RANGE` / `NEAR-ZERO RANGE` dimensions with
-  `inspect_policy_stats.sh`. Those are the dimensions where any mismatch shows up as a huge
-  normalized value.
+  you deploy with (`gripper_mode`, cameras, state keys, orientation representation), set `FPS`
+  in the deploy script to the dataset's `fps` (`meta/info.json`; the rate is not in
+  `crisp_meta.json`, see "`control_frequency` comes from `--fps`" below), and look for
+  `ZERO RANGE` / `NEAR-ZERO RANGE` dimensions with `inspect_policy_stats.sh`. Those are the
+  dimensions where any mismatch shows up as a huge normalized value.
 
 #### Finding 2: home pose out of the training distribution
 
@@ -377,3 +378,40 @@ To call the Python script directly:
 `python crisp_gym/scripts/inspect_policy_stats.py <path> [--home-config NAME] [--norm-mode MODE] [--all]`.
 `--norm-mode` sets the mode for a dataset folder (default `MIN_MAX`). Tested on the DP, pi05 and
 GR00T checkpoints in `models/` and on the cached dataset.
+
+### `control_frequency` comes from `--fps` (record and deploy, 2026-12-19)
+
+- **Question:** which rate does the env's `control_frequency` set? The teleop env YAML files had
+  30 while `record_leader_follower.sh` records at 15.
+- **Finding:** none, in the record and deploy pipelines.
+  - The loop runs at `--fps`: `RecordingManager.record_episode` calls the data function once per
+    frame and sleeps for the rest of `1/fps`. The teleop function and every policy call
+    `env.step(..., block=False)`, which only stores the new target.
+  - crisp_py sends the stored target at `robot_config.publish_frequency` (50 Hz: timers in
+    `crisp_py/robot/robot.py`, default in `robot_config.py`). The controller runs at the
+    `controller_manager` `update_rate` on the robot PC (1000 Hz,
+    `pixi_panda_ros2_platform/src/franka_bringup/config/controllers.yaml`).
+  - `control_frequency` created a ROS rate that only the joint env uses, with `block=True`, which
+    nothing here does. Otherwise it was a label: `get_features` writes it as
+    `video_info.video.fps`. LeRobot 0.7.0 encodes the videos at the dataset `fps`, writes the real
+    `info` from the encoded file and treats `video_info` as a legacy key (`feature_utils.py`).
+    Example: `IanHHH698/fastwam_v1_close_drawer` has `fps` 15, `video_info.video.fps` 30 and a
+    real `info.video.fps` of 15. It also fed the UMI policy's rate warning (`expected_fps`) and
+    VLSA's first time step.
+  - It is not in `crisp_meta.json` (`ManipulatorEnvConfig.get_metadata` leaves it out), so the
+    deploy-time metadata check never compared it.
+- **Change (user decision):** `--fps` is the only place the rate is set.
+  - `record_gopro.py`, `record_lerobot_format_leader_follower.py`, `deploy_vla.py` and
+    `deploy_policy.py` call `make_env(..., control_frequency=float(args.fps))`.
+  - `ManipulatorEnvConfig.control_frequency` has a default, 30.0 as in `PandaEnvConfig`. It only
+    applies to code that builds an env without a rate (the examples, `leader_follower_teleop.py`).
+  - No env YAML file sets it any more. The `FPS` comments in the four `.sh` scripts say that it
+    also sets `control_frequency`.
+  - The UMI warning reads `deploy rate X Hz (--fps, FPS in deploy_umi.sh) differs from the
+    training data (Y Hz)`: it now checks `FPS` itself.
+- **Not changed:** `publish_frequency` stays at 50 Hz, above every `FPS` used, so each new target
+  is sent within 20 ms and none is skipped. The controller's 1 kHz is set on the robot PC.
+- **Verified:** `tests/test_env_configs.py` (`ControlFrequencyFromFpsTest`: no env YAML sets it,
+  the override applies, every script that builds an env and takes `--fps` passes it) and
+  `tests/test_umi_deploy.py::test_env_yaml` (the UMI env at `FPS` from `deploy_umi.sh` passes the
+  UMI checks without warnings). Not yet run on the robot.

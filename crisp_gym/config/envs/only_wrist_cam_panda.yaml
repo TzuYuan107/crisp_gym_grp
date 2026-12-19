@@ -1,6 +1,5 @@
 # Panda follower with the Panda gripper and only a wrist camera.
 # Formerly the OnlyWristCamPandaEnvConfig class in crisp_gym/envs/manipulator_env_config.py.
-control_frequency: 30.0
 gripper_mode: "absolute_binary"
 
 cartesian_control_param_config:

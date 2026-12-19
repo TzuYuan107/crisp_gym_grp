@@ -1,4 +1,3 @@
-control_frequency: 30.0
 gripper_mode: "absolute_continuous"
 max_episode_steps: 1000
 
