@@ -1,4 +1,5 @@
-control_frequency: 15.0
+# for umi-crisp teleop
+control_frequency: 20.0
 gripper_mode: "absolute_continuous"
 max_episode_steps: 1000
 
@@ -8,21 +9,23 @@ observations_to_include_to_state:
   - observation.state.gripper
 
 cartesian_control_param_config: 
-  from_yaml: control/default_cartesian_impedance.yaml
+  from_yaml: control/umi_cartesian_impedance_clipped.yaml
 joint_control_param_config: null
      
 robot_config:
   robot_type: "panda"
   time_to_home: 6.0
   publish_frequency: 50.0
+  # Fallback only: record_gopro.py homes to HOME_CONFIG in record_gopro.sh (D26).
+  # Keep it equal to that pose and to umi_gopro_panda.yaml (UMI_EVAL_20261216).
   home_config:
-    - 1.7285
-    - 0.4966
-    - -0.1122
-    - -2.5958
-    - -1.5106
-    - 1.6474
-    - 0.743
+    - 1.6669
+    - 0.5065
+    - 0.2236
+    - -2.3537
+    - -1.3439
+    - 1.4323
+    - 0.5338
 
 gripper_config:
   # Will be loaded from gripper_right.yaml via GripperConfig.from_yaml()

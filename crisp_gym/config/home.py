@@ -116,3 +116,28 @@ class HomeConfig(Enum):
         return (
             np.array(self.value) + np.random.uniform(-noise, noise, size=len(self.value))
         ).tolist()
+
+
+# Key in a recording's meta/crisp_meta.json that names the home pose its episodes start from,
+# written by record_gopro.py and record_lerobot_format_leader_follower.py (--home-config). The
+# joints are stored too, because a pose can change under the same name (TOUCH_TABLE did, see
+# TOUCH_TABLE_V1 above). The deploy-time metadata checks skip this key: the env does not know the
+# home pose, the deploy script chooses it per run (docs/umi-lerobot.md, D26).
+HOME_CONFIG_META_KEY = "home_config"
+
+
+def home_config_metadata(name: str, noise: float = 0.0) -> dict:
+    """Entry for ``meta/crisp_meta.json``: the ``HomeConfig`` pose the episodes start from.
+
+    Args:
+        name: Name of a ``HomeConfig`` member, as passed to ``--home-config``.
+        noise: The ``--home-config-noise`` that randomizes the pose at every homing.
+
+    Returns:
+        ``{"name": name, "joints": [...], "noise": noise}``.
+
+    Raises:
+        KeyError: If ``name`` is not a ``HomeConfig`` member.
+    """
+    joints = [float(joint) for joint in HomeConfig[name].value]
+    return {"name": name, "joints": joints, "noise": float(noise)}

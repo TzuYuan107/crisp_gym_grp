@@ -8,7 +8,7 @@ import numpy as np
 import rclpy
 
 import crisp_gym  # noqa: F401
-from crisp_gym.config.home import HomeConfig
+from crisp_gym.config.home import HOME_CONFIG_META_KEY, HomeConfig, home_config_metadata
 from crisp_gym.envs.manipulator_env import ManipulatorCartesianEnv, make_env
 from crisp_gym.envs.manipulator_env_config import list_env_configs
 from crisp_gym.record.record_functions import make_teleop_fn, make_teleop_streamer_fn
@@ -122,6 +122,13 @@ def main():
         default=0.0,
         help="Noise to add to the home configuration when homing the robots to randomize the position a bit.",
     )
+    parser.add_argument(
+        "--home-config",
+        type=str,
+        default="TOUCH_TABLE",
+        choices=[member.name for member in HomeConfig],
+        help="Home pose (HomeConfig member) that the leader and the follower start each episode from.",
+    )
 
     args = parser.parse_args()
 
@@ -132,6 +139,8 @@ def main():
     logger.info("Arguments:")
     for arg, value in vars(args).items():
         logger.info(f"{arg:<30}: {value}")
+
+    home_config = HomeConfig[args.home_config]
 
     # Validate arguments not passed by the user
     if args.follower_namespace is None:
@@ -207,6 +216,9 @@ def main():
         logger.info("Recording manager is ready.")
 
         env_metadata = env.get_metadata()
+        env_metadata[HOME_CONFIG_META_KEY] = home_config_metadata(
+            args.home_config, args.home_config_noise
+        )
 
         with open(recording_manager.dataset_directory / "meta" / "crisp_meta.json", "w") as f:
             json.dump(env_metadata, f, indent=4)
@@ -222,11 +234,11 @@ def main():
             leader.prepare_for_teleop()
             leader.robot.home(
                 blocking=False,
-                home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise),
+                home_config=home_config.randomize(noise=args.home_config_noise),
             )
 
         env.wait_until_ready()
-        env.home(home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise))
+        env.home(home_config=home_config.randomize(noise=args.home_config_noise))
         # env.home()
         env.reset()
 
@@ -237,7 +249,7 @@ def main():
             env.robot.reset_targets()
             env.robot.home(
                 blocking=False,
-                home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise),
+                home_config=home_config.randomize(noise=args.home_config_noise),
             )
             env.reset()
 
@@ -247,7 +259,7 @@ def main():
                 leader.robot.reset_targets()
                 leader.robot.home(
                     blocking=False,
-                    home_config=HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise),
+                    home_config=home_config.randomize(noise=args.home_config_noise),
                 )
                 leader.robot.cartesian_controller_parameters_client.load_param_config(
                     leader.config.gravity_compensation_controller
@@ -269,7 +281,7 @@ def main():
         def on_end():
             """Hook function to be called when stopping the recording."""
             env.robot.reset_targets()
-            random_home = HomeConfig.TOUCH_TABLE.randomize(noise=args.home_config_noise)
+            random_home = home_config.randomize(noise=args.home_config_noise)
             env.robot.home(blocking=False, home_config=random_home)
             # env.robot.home(blocking=False)
             if isinstance(leader, TeleopRobot):
@@ -318,9 +330,9 @@ def main():
 
         if isinstance(leader, TeleopRobot):
             logger.info("Homing leader.")
-            leader.robot.home()
+            leader.robot.home(home_config=home_config.randomize(noise=args.home_config_noise))
         logger.info("Homing follower.")
-        env.home()
+        env.home(home_config=home_config.randomize(noise=args.home_config_noise))
 
         logger.info("Closing the environment.")
         env.close()

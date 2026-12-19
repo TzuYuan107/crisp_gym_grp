@@ -1,27 +1,36 @@
+# for umi-crisp deploy
 # Panda follower for deploying FastUMI (handheld UMI) policies: GoPro on the gripper,
 # end-effector targets. Used with the umi_lerobot_policy (crisp_gym/config/policy/umi_config.yaml)
 # and crisp_gym/scripts/deploy_umi.sh. See docs/umi-lerobot.md.
 #
 # Differences from gopro_panda_follower.yaml (teleop-umi recording):
-# - 20 Hz, the FastUMI dataset rate.
 # - orientation_representation angle_axis: the UMI wrapper writes rotations as axis-angle.
+#   The recording keeps euler (the default), which the teleop-umi converter prefers.
 # - The camera is named "front" and resized/cropped to 224x224 like the FastUMI images
-#   (center square crop of the 1920x1080 frame, INTER_AREA resize).
+#   (center square crop of the 1920x1080 frame, INTER_AREA resize): the policy reads
+#   observation.images.front. The recording keeps the full 1080x1920 frame for the converter.
+#
+# Same as gopro_panda_follower.yaml (keep them equal):
+# - 20 Hz, the FastUMI dataset rate. The loop runs at FPS in deploy_umi.sh; this value is only
+#   compared with expected_fps in umi_config.yaml (a warning if they differ).
 # - Home pose from the UMI eval of 2026-12-16 (eval_real.sh --home_joints,
 #   HomeConfig.UMI_EVAL_20261216). deploy_vla.py homes to the HomeConfig that deploy_umi.sh
-#   names (HOME_CONFIG); this copy is used only by code that homes without one. Keep both equal.
-# - Controller gains, own files in crisp_gym/config/control (D24, D25); switch with from_yaml below:
+#   names (HOME_CONFIG), record_gopro.py to the one record_gopro.sh names (D26); this copy is
+#   used only by code that homes without one.
+# - absolute_continuous gripper, the state keys, homing time (6 s) and use_relative_actions true
+#   (the crisp teleop setup, D23). The policy predicts poses relative to the gripper; the
+#   UMI wrapper turns them into per-step changes [dx, dy, dz, drx, dry, drz, gripper] in the robot
+#   base frame, and the env adds each one to its last target, as for teleop-trained policies.
+#   use_relative_actions: false sends absolute poses built on the measured pose at each prediction
+#   instead (UMI eval_real.py behaviour).
+#
+# Controller gains, own files in crisp_gym/config/control (D24, D25); switch with from_yaml below.
+# gopro_panda_follower.yaml currently uses the same file; recording does not need the deploy
+# gains, because the converter takes the measured poses, not the commands.
 #   umi_cartesian_impedance_clipped.yaml (D25, under test): crisp's clipped approach, 2500 N/m and
 #     100 Nm/rad with a 1 cm / 4.6 deg error clip.
 #   umi_cartesian_impedance_stiffer.yaml (D24, F14): 900 N/m and 60 Nm/rad.
 #   umi_cartesian_impedance.yaml: crisp's default values, as the teleop follower (D23 runs, F13).
-#
-# Same as gopro_panda_follower.yaml / the crisp teleop setup (D23): homing time (6 s) and
-# use_relative_actions true. The policy predicts poses relative to the gripper; the
-# UMI wrapper turns them into per-step changes [dx, dy, dz, drx, dry, drz, gripper] in the robot
-# base frame, and the env adds each one to its last target, as for teleop-trained policies.
-# use_relative_actions: false sends absolute poses built on the measured pose at each prediction
-# instead (UMI eval_real.py behaviour).
 control_frequency: 20.0
 # Continuous mode records the measured width [m] as observation.state.gripper; the gripper is
 # still driven open/closed (action >= 0.5 closes).

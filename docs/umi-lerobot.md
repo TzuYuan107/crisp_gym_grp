@@ -16,7 +16,11 @@ threshold at 0.062 m the gripper closes on the robot (F12, 2026-12-18). With bot
 and grasps the cup with action offset 0 and 7 (F13). To make the arm lag less, the UMI env now
 uses its own, stiffer controller gains from crisp_gym (D24): the arm follows its target about twice
 as closely (F14). With crisp's clipped gains, in their own file (D25), it follows within 0.5 cm and
-1.8°, 0.1 s behind (F15).
+1.8°, 0.1 s behind (F15). Teleop-umi data (GoPro on the robot, `record_gopro.sh`): which pipeline
+to follow, how it compares with FastUMI data and why it is recorded at 1080×1920, in §1
+(2026-12-18). Both record scripts now take the home pose from `HOME_CONFIG`, as the deploy scripts do,
+and save it in `crisp_meta.json`; teleop-umi data starts where `deploy_umi.sh` starts (D26,
+2026-12-19).
 
 Contents: [1. Three pipelines](#1-three-pipelines) ·
 [2. Gripper](#2-gripper-continuous-in-training-binary-on-the-robot) ·
@@ -78,6 +82,7 @@ OUT=dataset/lerobot/<task>_masked HF_REPO_ID=<user>/<task>_masked_umi_to_lerobot
     ./convert_zarr_to_lerobot.sh
 # Optional, teleop-umi (GoPro on the robot): record with crisp_gym/scripts/record_gopro.sh,
 # then rewrite the recording in the FastUMI dataset's schema; masks the gripper by default
+# (all steps: "Teleop-umi data: which pipeline to follow" below)
 pixi run -e jazzy-lerobot bash crisp_gym/scripts/convert_teleop_umi.sh
 # Train (cluster): docker/docker_train_umi_dp.sh = python -m crisp_gym.umi.train
 POLICY=umi_dp sbatch sbatch_policy.sh
@@ -116,6 +121,102 @@ after it (`./docker/docker_train_umi_dp.sh --steps=200000`). UMI-specific traini
 The dataset on the Hub keeps absolute poses, so other pipelines can still use it. The relative
 transform runs in a wrapper around LeRobot's dataset during training and in the deploy adapter at
 run time. Both call the same functions in `crisp_gym/umi/relative_features.py`.
+
+### Teleop-umi data: which pipeline to follow
+
+Teleop-umi data is recorded on the robot instead of with the handheld gripper: leader-follower
+teleop with the GoPro mounted on the Franka gripper (`crisp_gym/scripts/record_gopro.sh`, follower
+env `gopro_panda_follower`). The recording is an ordinary crisp teleop dataset, like one from
+`record_leader_follower.sh`: the Euler pose of `panda_hand_tcp`, the gripper width in metres,
+base-frame delta actions and the full 1080×1920 image. One step decides whether it trains as a
+UMI policy or as a crisp teleop policy: the converter (`convert_teleop_umi.sh`, D16).
+
+| | **A. UMI pipeline (recommended)** | B. crisp teleop pipeline |
+|---|---|---|
+| Record | `record_gopro.sh` | `record_gopro.sh` |
+| Convert | `convert_teleop_umi.sh` | none |
+| Train | `docker/docker_train_umi_dp.sh`, `DATASET_REPO` = the converted dataset | `docker/docker_train_dp.sh` |
+| Deploy | `deploy_umi.sh` (env `umi_gopro_panda`, policy config `umi/umi_config`) | `deploy_vla.sh` with `ENV_CONFIG="gopro_panda_follower"` |
+| Can be merged with FastUMI data | yes | no |
+
+Follow A. `record_gopro.py`, `gopro_panda_follower.yaml` and the converter were made for it, and
+it gives the same dataset layout as FastUMI. B trains an ordinary crisp teleop policy that happens
+to see the GoPro. Its images stay 1080×1920, so shrink them for training (for example with
+`--policy.resize_shape`, which resizes inside the model at training and at deploy, without
+cropping), and keep the deploy `FPS` equal to the recording `FPS`.
+
+Pipeline A, step by step:
+
+```bash
+# 1. Record (robot PC). In record_gopro.sh set FOLLOWER_CONFIG="gopro_panda_follower", FPS=20 and
+#    HOME_CONFIG equal to deploy_umi.sh's (both UMI_EVAL_20261216, D26).
+#    Left empty, the follower prompt suggests general_panda_follower, which has no GoPro.
+#    PUSH_TO_HUB=true uploads the raw recording as a private Hub dataset once all episodes are
+#    done; the local copy is ~/.cache/huggingface/lerobot/<REPO_ID>.
+pixi run -e jazzy-lerobot bash crisp_gym/scripts/record_gopro.sh
+# 2. Convert. In convert_teleop_umi.sh set SRC_REPO_ID to the recording's REPO_ID (the local copy
+#    is read if it exists, otherwise the Hub copy) and DST_REPO_ID to a new name.
+#    PUSH_TO_HUB=true if you train on the cluster.
+pixi run -e jazzy-lerobot bash crisp_gym/scripts/convert_teleop_umi.sh
+# 3. Train (cluster). In docker/docker_train_umi_dp.sh set DATASET_REPO to DST_REPO_ID.
+POLICY=umi_dp sbatch sbatch_policy.sh
+# 4. Deploy (robot PC)
+pixi shell -e jazzy-policy
+./crisp_gym/scripts/deploy_umi.sh
+```
+
+**What the converted dataset holds**, next to FastUMI's:
+
+| | FastUMI (handheld) | Teleop-umi, converted |
+|---|---|---|
+| Pose in `observation.state` | UMI TCP, axis-angle; from the T265 and the lever arm (`data_processing_to_tcp_corrected.py`) | UMI TCP, axis-angle; from the Franka: `panda_hand_tcp` composed with `EE_TO_TCP_XYZ` (0.09 m along z) |
+| Frame | T265 odometry (origin where tracking started) | Robot base |
+| Gripper (`gripper_width_normalized`, 1 = open) | ArUco width / 0.07 m | Measured width / 0.0652 m, clipped to [0, 1]: the scale the deploy uses (D8) |
+| `action` | Next state | Next state; the recorded crisp action (delta, binary gripper) is dropped |
+| Image | 224×224 `front`, masked | 224×224 `front`, masked |
+| fps | 20 | 20 (`FPS` in `record_gopro.sh`) |
+
+**Absolute or relative.** Both datasets store absolute poses. In training, `UmiRelativeDataset`
+makes every pose relative to the current one (`inv(T_t) @ T`) and the rotation relative to the
+episode start (D2). A fixed frame offset cancels in both, so T265-frame and base-frame data train
+the same way and can be merged. This is UMI's relative representation, not crisp's base-frame
+deltas. At deploy, the adapter turns each predicted chunk into per-step changes that the env adds
+to its last target, as for teleop policies (D23). The policy sees and predicts the gripper as
+`gripper_closed = 1 - gripper_width_normalized` (D7).
+
+**Images: record at 1080×1920.** Both sources record the full GoPro frame and make the 224×224
+image later:
+
+| Step | FastUMI | Teleop-umi |
+|---|---|---|
+| Record | `data_collection_variable_length_mouse.py`: 1920×1080 into HDF5 | `record_gopro.py`: 1080×1920 (`gopro_panda_follower.yaml`) |
+| Center square crop, INTER_AREA resize to 224 | `data_processing_tcp_to_dp.py` | `convert_crisp_dataset.py` (`square_resize`) |
+| Gripper mask | `mask_and_reencode_fastumi_zarr.py` | `convert_crisp_dataset.py` |
+| LeRobot dataset | `convert_zarr_to_lerobot.py` copies the 224×224 frames unchanged | Written by the converter |
+
+Only the deploy env (`umi_gopro_panda.yaml`) asks crisp for 224×224, because the live image goes
+straight into the policy (D11). Keep the recording at 1080×1920:
+
+- The converter crops, then resizes, as FastUMI does. crisp's camera resizes, then crops, so its
+  crop starts at source pixel 419.7 instead of 420: close, but not FastUMI's pixels.
+- The raw recording can be converted again, with another `IMAGE_SIZE` or without the mask.
+- FastUMI keeps the full frame until the zarr for another reason: it measures the gripper width
+  from the ArUco markers in it. On the robot the width comes from the gripper.
+
+A 224×224 recording also converts correctly (the crop and resize then change nothing). It is
+smaller and cheaper to encode, which helps if `record_gopro.py` logs "Frame processing took too
+long" at 20 fps. It does not lower the DDS load: crisp resizes after receiving the frame.
+
+**Check before training on teleop-umi data:**
+
+- `EE_TO_TCP_XYZ` in `convert_teleop_umi.sh` equals `ee_to_tcp_xyz` in
+  `crisp_gym/config/policy/umi/umi_config.yaml` (both 0.09 m along z).
+- The gripper mask is UMI's fixed outline. It covers the fingers only if the GoPro sits relative
+  to the fingers as on the handheld rig. Compare one converted frame with a FastUMI frame.
+- `DATASET_REPO` in `docker_train_umi_dp.sh` defaults to the FastUMI teapot dataset.
+- The converter calls `push_to_hub()` without `private`, so the converted dataset gets the Hub
+  account's default visibility, usually public. The raw recording is private.
+- To merge with FastUMI data, fps (20) and image size (224) must match (D16).
 
 ### How a chunk reaches the robot (D22, D23)
 
@@ -254,7 +355,7 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
 | D5 | **Timing: 20 Hz, no down-sampling.** 2 obs frames (t-1, t), horizon 16, 8 actions executed per prediction. `action[t] = state[t+1]` (FastUMI converter), so the LeRobot action window is poses t…t+15, like UMI's chunk. | `umi.yaml` has `obs_down_sample_steps: 3`, which assumes UMI's ~60 Hz GoPro zarr. The FastUMI zarr is already 20 Hz (ZARR_TO_LEROBOT.md §7), and UMI's `eval_real.py` runs at `--frequency 20` without down-sampling. |
 | D6 | **Gripper logic = UMI `-gb -gtao`** (trend-aware state machine): moving average (5 cycles) of the mean predicted width over the whole predicted horizon; close after a 5 mm fall from the highest value since the last release, open after a 1.1 mm rise from the lowest value since the grasp; persistence 1; the initial state comes from the measured width (< 62.5 mm = closed). `threshold` (`-gb`) and `passthrough` are available in `umi_config.yaml`. | This is the user's default eval (`-gb -gtao --gripper_open_rise_threshold 0.0011`). `crisp_gym/umi/gripper.py` ports UMI's `gripper_grasp_logic.py` unchanged (tested decision by decision against the original), so thresholds tuned in UMI rollouts keep their meaning. |
 | D7 | **Gripper polarity: 0 = open, 1 = closed** in the policy (`gripper_closed = 1 - gripper_width_normalized`). The datasets keep `gripper_width_normalized` (1 = open). The deploy command is crisp's: 1.0 = close, 0.0 = open. | User decision: align with the teleop convention (`observation.state.gripper` and the gripper action in crisp_gym). The flip happens only inside the relative features, so the datasets stay compatible with UMI's own tools. |
-| D8 | **Gripper observation at deploy:** `1 - clip(width_m / 0.0651879534125328, 0, 1)`, from `env.gripper.raw_value` (sum of both finger positions, metres). | Same 0–1 scale as the training data. The max width is UMI's `eval_robots_config.yaml` value. |
+| D8 | **Gripper observation at deploy:** `1 - clip(width_m / 0.0651879534125328, 0, 1)`, from `env.gripper.raw_value` (sum of both finger positions, metres). This is the policy's input, in the D7 polarity (0 = open). | Same 0–1 scale as the training data. The max width is UMI's `eval_robots_config.yaml` value. The deploy adapter first computes the opening fraction `clip(width_m / 0.0651879534125328, 0, 1)` (`UmiDeployAdapter.width_fraction`, 1 = open, as stored in the datasets and written by the teleop-umi converter); `build_observation_state` then flips it, the same function as in training. |
 | D9 | **End-effector → UMI TCP: 0.09 m along the EE z axis, no rotation.** crisp's EE is `panda_hand_tcp` (flange, Rz(-45°), +0.1034 m). UMI's TCP is flange, Rz(-45°), +0.1934 m (`franka_interpolation_controller.py`). UMI's `lerobot_to_dp_zarr.py` uses the same 0.09 m offset. Configurable: `ee_to_tcp_xyz` / `ee_to_tcp_rpy_deg`. | The relative representation removes the world frame but not the tool offset: a rotation about the EE moves the TCP. The user attaches fingertips like the FastUMI gripper's, so the UMI TCP is the right control point. |
 | D10 | **Deploy needs its own policy wrapper** (`umi_lerobot_policy`); `deploy_vla.py` is unchanged. | Answer to "can deploy_vla.sh stay as is": the pre/post-processors load automatically, but they cannot do the UMI transform. (a) The features of *every* frame in the observation window depend on the *latest* pose, while `select_action` normalizes and queues each frame on its own. (b) The relative actions must be turned into absolute targets with the pose at prediction time. (c) crisp's relative actions are base-frame deltas, not UMI's EE-frame poses. The wrapper builds the window itself and calls `predict_action_chunk`. |
 | D11 | **Env for deploy: `umi_gopro_panda.yaml`**: `use_relative_actions: true` since D23 (absolute actions, `false`, before), `angle_axis`, 20 Hz, `absolute_continuous` gripper (reports the width), camera `front` 224×224, UMI eval home pose (`HomeConfig.UMI_EVAL_20261216`, D19). | The wrapper sends per-step changes since D23 (absolute EE poses before). crisp's camera resize (cover + center crop, INTER_AREA) equals FastUMI's 1920×1080 → 224×224 transform (center square crop, INTER_AREA). |
@@ -272,6 +373,8 @@ UMI = `train_diffusion_unet_timm_umi_workspace.yaml` + `task/umi.yaml` + the tra
 | D23 | **The chunk reaches the robot as per-step changes added to the env's last target, as for crisp teleop policies (`use_relative_actions: true` in `umi_gopro_panda.yaml`).** The adapter still builds the absolute targets of the executed steps from the measured pose `T_t`, then queues the changes between consecutive targets: the translation difference and the rotation `R_k R_{k−1}^T`, both in the base frame, which is how the env's relative mode moves its target. The first change of a chunk starts from the chunk step before the executed window (from the measured pose when the window starts at step 0), so chunks join without a jump. The policy's observation is unchanged (measured poses). `use_relative_actions: false` keeps the D22 behaviour (absolute poses from the measured pose, as UMI's `eval_real.py`); the wrapper follows the env's flag and logs the mode at start-up. A warning is logged once when the target gets more than 5 cm or 15° from the arm (e.g. blocked by contact); crisp's error clip (0.1 m / 0.5 rad) limits the force, as for teleop policies. Also as the teleop follower (`gopro_panda_follower.yaml`): `time_to_home` 6 s (was 10 s); the gains were already the same. `ACTION_OFFSET_STEPS` stays 7: with per-step changes it only selects which part of each chunk's motion runs, so test 7 and 0 (teleop policies run from the first step). | User decision (2026-12-18) after F9: align the UMI deploy with the crisp teleop pipeline rather than UMI's `eval_real.py`, so teleop and UMI data train and deploy the same way. crisp teleop records the leader's change per step (`make_teleop_fn`), and at deploy the env adds each predicted change to its last target (`ManipulatorBaseEnv.step`); it never restarts from the measured pose, so when the arm lags the gap grows until the controller moves it. With the same gains, our deploy dropped every rotation the arm had not made at each chunk (F9). |
 | D24 | **The UMI env has its own controller gains, in crisp_gym: `control/umi_cartesian_impedance_stiffer.yaml`** (option A): stiffness 900 N/m and 60 Nm/rad (was 600 and 30), rotational damping 5 (was 10), error clip 5 cm / 0.25 rad (was 0.1 m / 0.5 rad); everything else as crisp's default. `control/umi_cartesian_impedance.yaml` is a template with crisp's default values (the D23 runs, F13): for other gains, copy it under a new name and point `umi_gopro_panda.yaml` at the copy; to go back, point it at the template. crisp_gym's copy of `default_cartesian_impedance.yaml` is removed: crisp_py's file of the same name was always used instead (F11), and the teleop envs keep using it, so they are unchanged. `test_control_configs.py` checks the rules below. | User decision (2026-12-18) after F13: a stiffer controller should need less lead and lag less, and the gains must be adjustable from crisp_gym_grp alone (F11). A turns up today's approach within the controller's default caps (900 and 60, so nothing is clamped and no cap changes): a lead of 1.3 cm and 2.9° now makes the pull that took 2 cm and 6° (12 N, 3 Nm), and the rotation is braked half as much (UMI's Polymetis uses damping 2 with 15 Nm/rad). The tighter clip keeps the hardest pull on a blocked arm (stiffness × clip) at 45 N and 15 Nm, against the template's 60 N and 15 Nm; it does not limit normal tracking (the lead was at most 4.1 cm and 9.6°, F13). Rules for gain files: a name crisp_py does not have; exactly the keys of crisp's default file, so each file overwrites what an earlier session set and a teleop env started later sets it all back (values stay on the controller until it is relaunched); stiffness within the caps, which a file may raise up to 5000 N/m and 100 Nm/rad (F11). Homing uses the joint trajectory controller and is unaffected. Option B, if A still lags: crisp's clipped approach (2500 N/m and 100 Nm/rad with the caps raised, damping 100 and 10, clip 1 cm / 0.08 rad), which pulls harder on small errors and at most 25 N and 8 Nm (P10). |
 | D25 | **Option B in its own file, `control/umi_cartesian_impedance_clipped.yaml`, now used by `umi_gopro_panda.yaml`:** crisp's clipped approach (crisp_py's `clipped_cartesian_impedance.yaml`): stiffness 2500 N/m and 100 Nm/rad, position damping 100, error clip 1 cm / 0.08 rad (4.6°); rotational damping 10 and everything else as crisp's default. It raises `variable_max_stiffness` to 2500 and 100, as its first keys. The D24 file stays as it was; switching is the env's `from_yaml` line. `test_control_configs.py` now checks every `umi_*.yaml` and that a file raising the caps sets them before any stiffness. | User decision (2026-12-18) after F14, in a separate file. F14: the arm needs about 11 N and 3.3 Nm to move whatever the stiffness, so a stiffer spring shrinks the gap that makes it: about 0.4 cm and 1.9° here, against 1.2 cm and 3.1° with D24. crisp's 200 Nm/rad is above the highest rotational cap the controller accepts (100, F11), so 100. The clip caps the pull at 25 N and 8 Nm (template 60 N and 15 Nm), so on a blocked arm it pulls less than any earlier setting. The largest gaps in F13 and F14 stood for about 25 N, so at such peaks the pull stops growing and the target runs further ahead until the demand drops; watch the gap warning. The caps are set first because crisp_py sends the keys in file order and the controller applies them one at a time; a stiffness set before its cap would be clamped, with a warning, until the cap arrives. Raised caps stay until the controller is relaunched, also for later teleop sessions; harmless, because a cap only limits stiffness above it and every other file stays at or below the default caps. Expected side effect: the arm follows more of the policy's step-to-step jitter (F14). |
+| D26 | **The record scripts choose the home pose as the deploy scripts do.** `HOME_CONFIG` in `record_leader_follower.sh` and `record_gopro.sh` is passed as `--home-config` (a `HomeConfig` name). The leader and the follower go there at start-up, before and after each episode, and at the end; the end used each robot's own default before. The Python defaults keep the poses the scripts had fixed (`TOUCH_TABLE`, `GOPRO`); `record_gopro.sh` sets `UMI_EVAL_20261216`, the pose of `deploy_umi.sh` (D19). The pose is saved in `meta/crisp_meta.json` as `home_config: {name, joints, noise}` (`home_config_metadata` in `home.py`). The deploy-time metadata checks of `lerobot_policy`, `vla_lerobot_policy` and `vlsa_lerobot_policy` skip that key. | User decision (2026-12-19): one style for all four scripts. Both record scripts had a fixed pose, so the `home_config` set in `gopro_panda_follower.yaml` had no effect (an env YAML copy is only a fallback for code that homes without a pose). Teleop-umi episodes would have started at `GOPRO`, up to 0.34 rad per joint away from where `deploy_umi.sh` starts. The joints are saved with the name because a pose can change under the same name (`TOUCH_TABLE` did, see `TOUCH_TABLE_V1`). The env does not know the home pose, the deploy script chooses it per run, so comparing the key would always warn "not found in environment metadata". `--resume` rewrites `crisp_meta.json`, as it already did for the env config: resume with the same `HOME_CONFIG`. `test_home_config.py`. |
+| D27 | **Teleop-umi recording uses the deploy gains:** `gopro_panda_follower.yaml` loads `control/umi_cartesian_impedance_clipped.yaml`, as `umi_gopro_panda.yaml` does (D25). The other followers (`left_frankagripper_panda`, `general_panda_follower`, ...) keep crisp's defaults. `test_env_yaml` now checks that the two GoPro envs use the same file (it checked that they differ, from D24). | User decision (2026-12-19). The follower then tracks the leader as closely as the arm tracks the policy at deploy. The recorded data does not depend on it: the converter takes the measured poses, not the commands. The clip caps the pull at 25 N, so on fast leader moves the follower lags; teleoperate smoothly. |
 
 ## 6. Findings in the existing code
 
@@ -590,7 +693,8 @@ training image and in tests. The training image imports it from the bind-mounted
 | `crisp_gym/config/control/umi_cartesian_impedance_stiffer.yaml` | Option A (D24, F14): stiffness at the controller's default caps, half the rotational damping, tighter error clip |
 | `crisp_gym/config/control/umi_cartesian_impedance_clipped.yaml` | Option B, the UMI env's gains since D25: crisp's clipped approach, 2500 N/m and 100 Nm/rad with the caps raised, clip 1 cm / 0.08 rad |
 | `crisp_gym/config/control/default_cartesian_impedance.yaml` (removed) | Was a copy of crisp_py's file of the same name, which was always used instead (F11, D24) |
-| `crisp_gym/config/home.py` (changed) | Adds `HomeConfig.UMI_EVAL_20261216` (default) and `UMI_EVAL`: the `--home_joints` of the user's UMI evals (D19) |
+| `crisp_gym/config/home.py` (changed) | Adds `HomeConfig.UMI_EVAL_20261216` (default) and `UMI_EVAL`: the `--home_joints` of the user's UMI evals (D19); `HOME_CONFIG_META_KEY` and `home_config_metadata`, the home pose entry of `crisp_meta.json` (D26) |
+| `crisp_gym/policy/lerobot_policy.py`, `vla_lerobot_policy.py`, `vlsa_lerobot_policy.py` (changed) | `_check_dataset_metadata` skips the recording's `home_config` entry (D26) |
 | `crisp_gym/policy/__init__.py` (changed) | Registers `UmiLerobotPolicy` |
 
 **Teleop-umi data**
@@ -599,6 +703,7 @@ training image and in tests. The training image imports it from the bind-mounted
 |---|---|
 | `crisp_gym/umi/convert_crisp_dataset.py` | Rewrites a `record_gopro.py` recording in the FastUMI dataset's schema (D16) and masks the gripper (D15) |
 | `crisp_gym/scripts/convert_teleop_umi.sh` | Wrapper with the source/destination settings at the top |
+| `crisp_gym/scripts/record_gopro.py`, `record_gopro.sh` (changed) | `--home-config` / `HOME_CONFIG` for leader and follower, saved in `crisp_meta.json`; the script sets `UMI_EVAL_20261216` (D26). `record_lerobot_format_leader_follower.py` and `record_leader_follower.sh` got the same option (default `TOUCH_TABLE`) |
 
 **Tests and docs**: `tests/test_umi_*.py` (§8), `tests/umi_test_utils.py` (synthetic trajectories,
 loading UMI's modules for comparison), this page, its figure `media/umi_chunk_anchoring.svg` (§1),
@@ -617,6 +722,7 @@ and the "UMI handheld data (FastUMI)" section of the README.
 | `test_umi_image_mask.py` (7) | the mask equals UMI's `draw_predefined_mask` pixel for pixel (uint8 and float, several sizes; skipped without the UMI repo); masked area at 224×224; input not modified |
 | `test_umi_train.py` (8) | argument split (misspelled `--umi.` options fail); hook installation; the installed LeRobot still has the hook; both splits wrapped |
 | `test_umi_convert.py` (9) | converter output against scipy; gripper fraction; next-state action; center crop then gripper mask (or no mask with the option off); result trains with the wrapper |
+| `test_home_config.py` (6) | the `crisp_meta.json` home entry (name, joints, noise; unknown names refused); all four record/deploy `.sh` pass a valid `HOME_CONFIG` as `--home-config`; both record scripts have the option with the old pose as default and no fixed `HomeConfig.<pose>` left; `record_gopro.sh`, `deploy_umi.sh` and both GoPro env YAMLs share the pose; the three deploy metadata checks skip `home_config` but still report a real mismatch (D26) |
 | `test_umi_real_dataset.py` (4) | on the local teapot dataset (skipped if absent): finite, ranges, metres per 50 ms step, bimodal gripper |
 | `test_umi_train_integration.py` (3) | real `lerobot-train` (tiny model, CPU) through the hook with an eval split → checkpoint with 16-d state / 10-d action and identity rot6d stats → `UmiPolicyRunner` predicts 15×10 → adapter outputs actions |
 
@@ -636,6 +742,15 @@ After D25: 150 tests in `jazzy-lerobot`, 7 skipped as above, and 1 failure:
 `ACTION_OFFSET_STEPS=0` for the F13 and F14 runs, and the test expects the committed default of
 7. In `jazzy-policy`, `test_umi_deploy.py`, `test_control_configs.py` and `test_env_configs.py`
 (53 tests) gave the same one failure. `ruff check .` passes.
+
+After D26 (2026-12-19): 156 tests in `jazzy-lerobot`, 7 skipped as above, 2 failures, both from
+local settings, not from D26: `test_deploy_script_sets_action_offset` as above, and
+`test_env_yaml`, which expected the deploy env's gains to differ from the teleop follower's (D24)
+while the local `gopro_panda_follower.yaml` uses the same `umi_cartesian_impedance_clipped.yaml`.
+In `jazzy-policy`, `test_home_config.py`, `test_umi_deploy.py`, `test_env_configs.py` and
+`test_control_configs.py` (59 tests) gave the same two failures. `ruff check .` passes.
+After D27, `test_env_yaml` checks the same file and passes; only
+`test_deploy_script_sets_action_offset` still fails, as above.
 
 ## 9. Before the first robot run
 

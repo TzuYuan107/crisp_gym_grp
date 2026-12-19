@@ -16,6 +16,8 @@ FOLLOWER_NAMESPACE=""                 # follower robot ROS namespace (empty = pr
 ROBOT_TYPE="panda"
 RECORDING_MANAGER="ros"               # "keyboard" or "ros"
 HOME_NOISE=0.0                        # noise on home configuration
+HOME_CONFIG="TOUCH_TABLE"             # HomeConfig name for leader and follower (crisp_gym/config/home.py);
+                                      # deploy the policy with the same HOME_CONFIG in deploy_vla.sh
 LOG_LEVEL="INFO"                      # DEBUG | INFO | WARNING | ERROR | CRITICAL
 
 # Flags: true / false
@@ -33,6 +35,7 @@ ARGS=(
     --robot-type "$ROBOT_TYPE"
     --recording-manager-type "$RECORDING_MANAGER"
     --home-config-noise "$HOME_NOISE"
+    --home-config "$HOME_CONFIG"
     --log-level "$LOG_LEVEL"
 )
 

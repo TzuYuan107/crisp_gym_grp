@@ -4,18 +4,20 @@
 # Leave a value empty ("") to use the default from record_gopro.py.
 
 # ============================ EDIT HERE ============================
-REPO_ID="username/test_gopro_final0000111111111"   # dataset repo id
-TASK="put the sponge into the basket"              # language instruction
-NUM_EPISODES=10                                    # number of episodes to record
+REPO_ID="IanHHH698/data_umi_teleop_lerobot_pick_cup"   # dataset repo id
+TASK="pick tea cup to the plate"              # language instruction
+NUM_EPISODES=2                                    # number of episodes to record
 FPS=20                                             # recording frames per second
 
-LEADER_CONFIG=""                      # leader robot config name (empty = prompt)
-FOLLOWER_CONFIG=""                    # follower robot config name (empty = prompt)
+LEADER_CONFIG="general_panda_leader"                      # leader robot config name (empty = prompt)
+FOLLOWER_CONFIG="gopro_panda_follower"                    # follower robot config name (empty = prompt)
 LEADER_NAMESPACE=""                   # leader robot ROS namespace (empty = prompt)
 FOLLOWER_NAMESPACE=""                 # follower robot ROS namespace (empty = prompt)
 ROBOT_TYPE="panda"
 RECORDING_MANAGER="ros"               # "keyboard" or "ros"
 HOME_NOISE=0.0                        # noise on home configuration
+HOME_CONFIG="UMI_EVAL_20261216"       # HomeConfig name for leader and follower (crisp_gym/config/home.py);
+                                      # same as HOME_CONFIG in deploy_umi.sh (GOPRO = the old pose)
 LOG_LEVEL="INFO"                      # DEBUG | INFO | WARNING | ERROR | CRITICAL
 
 # Flags: true / false
@@ -33,6 +35,7 @@ ARGS=(
     --robot-type "$ROBOT_TYPE"
     --recording-manager-type "$RECORDING_MANAGER"
     --home-config-noise "$HOME_NOISE"
+    --home-config "$HOME_CONFIG"
     --log-level "$LOG_LEVEL"
 )
 

@@ -104,7 +104,19 @@ recording with the values set at its top; run it from the repository root:
 pixi run -e jazzy-lerobot bash crisp_gym/scripts/record_leader_follower.sh
 ```
 
+**Home pose.** The leader and the follower start every episode at the `HomeConfig` pose
+(`crisp_gym/config/home.py`) named by `--home-config`, or `HOME_CONFIG` at the top of the script:
+`TOUCH_TABLE` by default (`record_gopro.sh`: `UMI_EVAL_20261216`). Both arms also return there
+after each episode and at the end. The recording saves the name and the joints in
+`meta/crisp_meta.json` under `home_config`. Deploy from the same pose: set the same `HOME_CONFIG`
+in the deploy script (see "Home pose" under Inference). The `home_config` in an env YAML is only a
+fallback for code that homes without a pose; the record and deploy scripts always name one.
+
 All follower configurations (e.g. `left_frankagripper_panda`, `no_cam_panda`) are YAML files in `crisp_gym/config/envs/`; the name you select is the file name without `.yaml`. The prompt lists them in alphabetical order.
+
+**GoPro on the robot, for UMI training (teleop-umi).** Record with `record_gopro.sh` and the
+`gopro_panda_follower` follower instead, then convert the recording. See
+[Teleop-umi data](#teleop-umi-data-gopro-on-the-robot).
 
 A follower configuration can also be a Python class, for a config that YAML cannot express (e.g. a value that has to be computed). Subclass `PandaEnvConfig` (or `FrankaEnvConfig` for an FR3) in [manipulator_env_config.py](crisp_gym/envs/manipulator_env_config.py), override the defaults you need, and register it in `STRING_TO_CONFIG`; the comment above `STRING_TO_CONFIG` has a full example. Give it a name that has no YAML file: a registered name takes precedence, and the YAML file with that name is ignored without a warning. Registered classes are listed first in the prompt.
 
@@ -415,7 +427,9 @@ is `TOUCH_TABLE`. In `deploy_vla.sh`, set `HOME_CONFIG`. Start from the pose the
 dataset was recorded with: a different start pose puts the joints outside the training range, and
 a policy such as Diffusion Policy then fails. Use `TOUCH_TABLE_V1` for policies trained on
 `IanHHH698/ian_telop_helloworld_v2`. To add a pose, define it in `home.py` and add it to the
-`HomeConfig` enum.
+`HomeConfig` enum. A recording names its pose in `meta/crisp_meta.json` (`home_config.name`).
+Older recordings from this repository have no such entry: they started at `TOUCH_TABLE`
+(`record_leader_follower.sh`) or `GOPRO` (`record_gopro.sh`).
 
 ```bash
 pixi run -e jazzy-policy crisp-deploy-vla --policy-config vla_config \
@@ -549,6 +563,55 @@ pixi run -e jazzy-lerobot bash crisp_gym/scripts/convert_teleop_umi.sh
   UMI's `eval_real.py` does after its latency handling. With absolute targets, executing
   t+1 … t+8 (`0`) kept them within a few mm of the arm, and it crawled. With the per-step changes,
   the offset only selects which part of each chunk runs: compare 7 and 0.
+
+### Teleop-umi data (GoPro on the robot)
+
+Teleop-umi data is recorded by leader-follower teleop with the GoPro mounted on the Franka
+gripper, instead of with the handheld FastUMI gripper. `record_gopro.sh` writes an ordinary crisp
+teleop dataset, like `record_leader_follower.sh`: the Euler pose of `panda_hand_tcp`, delta
+actions and the 1080×1920 image. The converter turns it into UMI data, so the pipeline depends on
+whether you run it:
+
+| | **A. UMI pipeline (recommended)** | B. crisp teleop pipeline |
+|---|---|---|
+| Record | `record_gopro.sh` | `record_gopro.sh` |
+| Convert | `convert_teleop_umi.sh` | none |
+| Train | `docker/docker_train_umi_dp.sh` | `docker/docker_train_dp.sh` |
+| Deploy | `deploy_umi.sh` | `deploy_vla.sh` with `ENV_CONFIG="gopro_panda_follower"` |
+| Can be merged with FastUMI data | yes | no |
+
+Pipeline A:
+
+```bash
+# 1. Record: in record_gopro.sh set FOLLOWER_CONFIG="gopro_panda_follower", FPS=20 and
+#    HOME_CONFIG equal to deploy_umi.sh's (both UMI_EVAL_20261216)
+pixi run -e jazzy-lerobot bash crisp_gym/scripts/record_gopro.sh
+# 2. Convert: in convert_teleop_umi.sh set SRC_REPO_ID (the recording) and DST_REPO_ID;
+#    PUSH_TO_HUB=true if you train on the cluster
+pixi run -e jazzy-lerobot bash crisp_gym/scripts/convert_teleop_umi.sh
+# 3. Train: in docker/docker_train_umi_dp.sh set DATASET_REPO to DST_REPO_ID
+POLICY=umi_dp sbatch sbatch_policy.sh
+# 4. Deploy
+pixi shell -e jazzy-policy
+./crisp_gym/scripts/deploy_umi.sh
+```
+
+- If `FOLLOWER_CONFIG` is left empty, the prompt suggests `general_panda_follower`, which has no
+  GoPro camera.
+- Record at 1080×1920 (`gopro_panda_follower.yaml`). The converter crops and resizes to 224×224
+  and masks the gripper, as FastUMI's `data_processing_tcp_to_dp.py` and mask step do. Only the
+  deploy env (`umi_gopro_panda.yaml`) asks for 224×224, because the live image goes straight
+  into the policy.
+- After conversion the dataset has FastUMI's layout: the absolute UMI TCP pose (axis-angle), the
+  gripper opening fraction (1 = open) and `action` = next state. The pose comes from the Franka in
+  the robot base frame instead of from the T265. Training makes every pose relative to the
+  current one, so the frame cancels and both sources can be merged.
+- `record_gopro.sh` uploads the raw recording as a private dataset. The converter uploads with
+  your Hub account's default visibility, usually public.
+- Keep `EE_TO_TCP_XYZ` in `convert_teleop_umi.sh` equal to `ee_to_tcp_xyz` in `umi_config.yaml`.
+
+Details, the comparison with FastUMI data and checks before training:
+[docs/umi-lerobot.md](docs/umi-lerobot.md#teleop-umi-data-which-pipeline-to-follow).
 
 ## Acknowledgements
 

@@ -707,14 +707,15 @@ class TestPolicyWrapperConfig(unittest.TestCase):
         teleop = make_env_config("gopro_panda_follower")
         self.assertIs(config.use_relative_actions, True)
         self.assertEqual(config.use_relative_actions, teleop.use_relative_actions)
-        # Own gains file from crisp_gym, stiffer than the teleop follower's (D24, D25).
+        # Own gains file from crisp_gym (D24, D25), not crisp's defaults. The teleop-umi record
+        # follower uses the same file (D27); the other teleop followers keep crisp's defaults.
         control_dir = REPO_ROOT / "crisp_gym" / "config" / "control"
         self.assertEqual(
             config.cartesian_control_param_config,
             (control_dir / "umi_cartesian_impedance_clipped.yaml").resolve(),
         )
-        self.assertNotEqual(
-            config.cartesian_control_param_config, teleop.cartesian_control_param_config
+        self.assertEqual(
+            teleop.cartesian_control_param_config, config.cartesian_control_param_config
         )
         self.assertEqual(config.robot_config.time_to_home, 6.0)
         self.assertEqual(config.robot_config.time_to_home, teleop.robot_config.time_to_home)

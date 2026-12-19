@@ -21,6 +21,7 @@ from lerobot.policies.factory import (
 from lerobot.processor import NormalizerProcessorStep
 from typing_extensions import override
 
+from crisp_gym.config.home import HOME_CONFIG_META_KEY
 from crisp_gym.envs.manipulator_env import ManipulatorBaseEnv
 from crisp_gym.policy.policy import Action, Observation, Policy, register_policy
 from crisp_gym.policy.train_config_compat import load_train_config
@@ -433,8 +434,9 @@ def _check_dataset_metadata(
         logger (logging.Logger): Logger for logging information.
         keys_to_skip (list[str] | None): List of metadata keys to skip during comparison.
     """
-    if keys_to_skip is None:
-        keys_to_skip = []
+    # The recording's home pose (D26): the env metadata has no such key, the deploy script
+    # chooses the home pose (--home-config), so comparing it would always warn.
+    keys_to_skip = [*(keys_to_skip or []), HOME_CONFIG_META_KEY]
 
     def _warn_if_not_equal(key: str, env_val: Any, policy_val: Any):
         if env_val != policy_val:
