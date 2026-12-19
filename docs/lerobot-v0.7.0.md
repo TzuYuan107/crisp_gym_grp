@@ -409,6 +409,8 @@ GR00T checkpoints in `models/` and on the cached dataset.
     also sets `control_frequency`.
   - The UMI warning reads `deploy rate X Hz (--fps, FPS in deploy_umi.sh) differs from the
     training data (Y Hz)`: it now checks `FPS` itself.
+  - `record_gopro.py`'s `--fps` default is 20 (was 15), FastUMI's rate, so it is right also when
+    the script runs without `record_gopro.sh`. `record_lerobot_format_leader_follower.py` keeps 15.
 - **Not changed:** `publish_frequency` stays at 50 Hz, above every `FPS` used, so each new target
   is sent within 20 ms and none is skipped. The controller's 1 kHz is set on the robot PC.
 - **Verified:** `tests/test_env_configs.py` (`ControlFrequencyFromFpsTest`: no env YAML sets it,

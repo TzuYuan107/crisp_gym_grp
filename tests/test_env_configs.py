@@ -177,6 +177,35 @@ class ControlFrequencyFromFpsTest(unittest.TestCase):
             ],
         )
 
+    def test_teleop_umi_records_at_the_umi_rate(self):
+        """record_gopro (default and .sh) and deploy_umi.sh all run at FastUMI's rate."""
+        import re
+
+        try:
+            from crisp_gym.umi.convert_crisp_dataset import UMI_FPS
+        except ModuleNotFoundError as e:
+            self.skipTest(f"missing dependency: {e.name}")
+        tree = ast.parse((SCRIPTS_DIR / "record_gopro.py").read_text())
+        defaults = [
+            ast.literal_eval(kw.value)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "add_argument"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and node.args[0].value == "--fps"
+            for kw in node.keywords
+            if kw.arg == "default"
+        ]
+        self.assertEqual(defaults, [UMI_FPS])
+        for script in ("record_gopro.sh", "deploy_umi.sh"):
+            with self.subTest(script=script):
+                text = (SCRIPTS_DIR / script).read_text()
+                match = re.search(r"^FPS=(\d+)", text, flags=re.MULTILINE)
+                self.assertIsNotNone(match)
+                self.assertEqual(int(match.group(1)), UMI_FPS)
+
 
 if __name__ == "__main__":
     unittest.main()

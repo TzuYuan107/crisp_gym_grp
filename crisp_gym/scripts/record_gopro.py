@@ -47,8 +47,8 @@ def main():
     parser.add_argument(
         "--fps",
         type=int,
-        default=15,
-        help="Frames per second for recording",
+        default=20,
+        help="Frames per second for recording (loop rate); 20 = FastUMI's rate, as deploy_umi.sh.",
     )
     parser.add_argument(
         "--num-episodes",
